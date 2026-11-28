@@ -53,12 +53,12 @@ COLORS=theme.palette(_THEME_MODE)
 NAVY=COLORS['NAVY']; PANEL=COLORS['PANEL']; PANEL2=COLORS['PANEL2']; TEXT=COLORS['TEXT']; MUTED=COLORS['MUTED']
 ACCENT=COLORS['ACCENT']; GREEN=COLORS['GREEN']; WARN=COLORS['WARN']
 SIDEBAR=COLORS['SIDEBAR']; BORDER=COLORS['BORDER']; HOVER=COLORS['HOVER']
-# Pages grouped into five work areas (plus Home and Settings) in the sidebar.
+# Pages grouped into six clean workflow areas in the sidebar.
 PAGE_GROUPS=[('HOME',['Overview']),
-             ('RECOVER',['Full Recovery','Datamining','Client scans','Discovery Center']),
-             ('CATALOG & WIKI',['Catalog','Wiki editor','Combat evidence','Mechanics Lab','Sailing & wind']),
-             ('SHIP 3D',['Ship 3D']),
-             ('CAPTURE & PROTOCOL',['Network Research Lab','Advanced Research']),
+             ('ASSETS & RECREATION',['Asset Studio','Ship 3D','Full Recovery','Client scans']),
+             ('CODE & FORMULAS',['Code & Formulas','Mechanics Lab','Combat evidence','Sailing & wind']),
+             ('WIKI & CATALOG',['Catalog','Wiki editor','Discovery Center']),
+             ('DATAMINING & NETWORK',['Datamining','Network Research Lab','Advanced Research']),
              ('SETTINGS',['Settings','Import & export','Updates'])]
 GAME_PATHS=[r'C:\Games\World of Sea Battle\default\game',r'C:\Games\Wosb Launcher',r'C:\Program Files (x86)\Steam\steamapps\common\World of Sea Battle']
 
@@ -73,15 +73,15 @@ class SidebarNavigation:
         if group and group not in self._groups:
             self._groups.add(group)
             tk.Label(self.sidebar,text=group,bg=SIDEBAR,fg=COLORS['GROUP'],font=theme.font(8,bold=True),
-                     anchor='w').pack(fill='x',padx=25,pady=(10 if self._groups else 0,2))
+                     anchor='w').pack(fill='x',padx=22,pady=(8 if len(self._groups)>1 else 2,1))
         self.pages.append((frame,text))
         idx=len(self.pages)-1
         btn=tk.Button(self.sidebar, text=text, anchor='w', justify='left',
             bg=SIDEBAR,fg=MUTED,activebackground=HOVER,activeforeground=TEXT,
             bd=0,highlightthickness=0,relief='flat',cursor='hand2',
-            padx=18,pady=6,font=theme.font(10),
+            padx=16,pady=4,font=theme.font(9),
             command=lambda i=idx:self.select(i))
-        btn.pack(fill='x',padx=9,pady=0)
+        btn.pack(fill='x',padx=8,pady=0)
         self.buttons.append(btn)
 
     def add_advanced_toggle(self):
@@ -158,11 +158,22 @@ class App:
     def _layout(self):
         # Application shell: sidebar navigation, persistent page context and spacious work area.
         shell=tk.Frame(self.root,bg=NAVY);shell.pack(fill='both',expand=True)
-        side=tk.Frame(shell,bg=SIDEBAR,width=232);side.pack(side='left',fill='y');side.pack_propagate(False)
+        side=tk.Frame(shell,bg=SIDEBAR,width=242);side.pack(side='left',fill='y');side.pack_propagate(False)
         tk.Label(side,text='WoSB',bg=SIDEBAR,fg=ACCENT,
-                 font=('Segoe UI Semibold',25),anchor='w').pack(fill='x',padx=24,pady=(27,0))
+                 font=('Segoe UI Semibold',23),anchor='w').pack(fill='x',padx=22,pady=(18,0))
         tk.Label(side,text='WORKBENCH  ·  RESEARCH CENTER',bg=SIDEBAR,fg=MUTED,
-                 font=theme.font(9),anchor='w').pack(fill='x',padx=25,pady=(0,12))
+                 font=theme.font(8),anchor='w').pack(fill='x',padx=23,pady=(0,8))
+        # Scrollable nav container so all 6 groups stay accessible on smaller displays
+        nav_wrap=tk.Frame(side,bg=SIDEBAR);nav_wrap.pack(fill='both',expand=True)
+        nav_canvas=tk.Canvas(nav_wrap,bg=SIDEBAR,highlightthickness=0,bd=0)
+        nav_scroll=ttk.Scrollbar(nav_wrap,orient='vertical',command=nav_canvas.yview)
+        nav_inner=tk.Frame(nav_canvas,bg=SIDEBAR)
+        nav_win=nav_canvas.create_window((0,0),window=nav_inner,anchor='nw')
+        nav_inner.bind('<Configure>',lambda _e:nav_canvas.configure(scrollregion=nav_canvas.bbox('all')))
+        nav_canvas.bind('<Configure>',lambda e:nav_canvas.itemconfigure(nav_win,width=e.width))
+        nav_canvas.configure(yscrollcommand=nav_scroll.set)
+        nav_canvas.pack(side='left',fill='both',expand=True)
+        nav_scroll.pack(side='right',fill='y')
         main=tk.Frame(shell,bg=NAVY);main.pack(side='left',fill='both',expand=True)
         titlebar=tk.Frame(main,bg=NAVY);titlebar.pack(fill='x',padx=30,pady=(22,6))
         self.page_heading=tk.StringVar(value='Overview')
@@ -174,8 +185,9 @@ class App:
         ttk.Button(titlebar,text='🔍  Search everything   Ctrl+K',style='Small.TButton',command=self._open_search).pack(side='right',padx=(0,8))
         ttk.Separator(main,orient='horizontal').pack(fill='x',padx=28,pady=(4,12))
         content=tk.Frame(main,bg=NAVY);content.pack(fill='both',expand=True,padx=28,pady=(0,12))
-        self.tabs=SidebarNavigation(content,side,self.page_heading)
-        builders={'Overview':self._overview,'Client scans':self._scans,'Full Recovery':self._full_recovery_page,
+        self.tabs=SidebarNavigation(content,nav_inner,self.page_heading)
+        builders={'Overview':self._overview,'Asset Studio':self._asset_studio_page,'Code & Formulas':self._code_formulas_page,
+                  'Client scans':self._scans,'Full Recovery':self._full_recovery_page,
                   'Datamining':self._datamining_page,'Catalog':self._catalog,'Wiki editor':self._wiki,
                   'Discovery Center':self._discovery,'Combat evidence':self._combat,'Sailing & wind':self._sailing,
                   'Ship 3D':self._ship_3d,'Import & export':self._import_export,'Updates':self._updates,
@@ -185,7 +197,7 @@ class App:
         # then add to the sidebar in grouped order.
         build_order=['Overview','Client scans','Full Recovery','Datamining','Catalog','Wiki editor','Discovery Center',
                      'Combat evidence','Sailing & wind','Ship 3D','Import & export','Updates','Mechanics Lab',
-                     'Network Research Lab','Advanced Research','Settings']
+                     'Network Research Lab','Advanced Research','Settings','Asset Studio','Code & Formulas']
         pages={}
         for name in build_order:
             page=ttk.Frame(content);pages[name]=page;builders[name](page)
@@ -400,7 +412,20 @@ class App:
             ttk.Label(card,textvariable=detail,style='CardMuted.TLabel',wraplength=330,justify='left').pack(anchor='w',pady=(2,6))
             ttk.Button(card,text='Open',style='Small.TButton',command=lambda p=page:self.tabs.select_named(p)).pack(anchor='w')
             self.dash_vars[key]=(value,detail)
-        ttk.Label(parent,text='Suggested next steps',style='Section.TLabel').pack(anchor='w',pady=(14,6))
+        ttk.Label(parent,text='Client extraction & recreation',style='Section.TLabel').pack(anchor='w',pady=(12,6))
+        studio_bar=ttk.Frame(parent);studio_bar.pack(fill='x',pady=(0,6))
+        for col_i,(label,fn) in enumerate([
+            ('Textures & Normal Maps',lambda:self._open_studio_tab(0)),
+            ('Decoded Shaders (FX9)',lambda:self._open_studio_tab(1)),
+            ('3D Models & Textured GLB',lambda:self._open_studio_tab(2)),
+            ('Recreate Game Locally',lambda:self._open_studio_tab(3)),
+            ('Client Code & Formulas',lambda:self._open_code_tab(0)),
+            ('Build Wiki Website',self._build_wiki_site),
+        ]):
+            ttk.Button(studio_bar,text=label,style='Accent.TButton' if col_i in (0,3,4) else 'TButton',
+                command=fn).grid(row=col_i//3,column=col_i%3,sticky='ew',padx=4,pady=3)
+        for col in range(3):studio_bar.columnconfigure(col,weight=1)
+        ttk.Label(parent,text='Suggested next steps',style='Section.TLabel').pack(anchor='w',pady=(12,6))
         self.next_steps=ttk.Frame(parent);self.next_steps.pack(fill='x')
         ttk.Label(parent,text='Local web Codex',style='Section.TLabel').pack(anchor='w',pady=(16,6))
         tools=ttk.Frame(parent);tools.pack(fill='x',pady=(0,10))
@@ -752,35 +777,73 @@ class App:
         webbrowser.open(index.as_uri())
 
     # ================================================================ Datamining page
+    def _asset_studio_page(self,parent):
+        import studio_views
+        self.asset_studio=studio_views.AssetStudioView(self,parent,COLORS)
+
+    def _code_formulas_page(self,parent):
+        import studio_views
+        self.code_formulas=studio_views.CodeFormulasView(self,parent,COLORS)
+
+    def _open_studio_tab(self,tab_index=0):
+        self.tabs.select_named('Asset Studio')
+        if hasattr(self,'asset_studio'):
+            try:self.asset_studio.nb.select(tab_index)
+            except Exception:pass
+
+    def _open_code_tab(self,tab_index=0):
+        self.tabs.select_named('Code & Formulas')
+        if hasattr(self,'code_formulas'):
+            try:self.code_formulas.nb.select(tab_index)
+            except Exception:pass
+
     def _datamining_page(self,parent):
-        self._heading(parent,'Datamining','Close the gaps: see what is still undecoded, decompile the client to searchable C#, extract message definitions and audio, and track client updates.')
+        self._heading(parent,'Datamining Hub','Reorganized by workflow: asset decoding & recreation, .NET code & protocol, combat hitboxes & simulators, and wiki publishing.')
         self._wiki_site_bar(parent)
-        grid=self._scroll_area(parent)
-        actions=[('Decode coverage report','Every file type in an install, which decoder handles it, and what is still undecoded.',self._dm_coverage),
-                 ('Extract message definitions','Message classes, wire field order and opcode enums from client / Steam / launcher assemblies.',self._protocol_extract),
-                 ('Decompile client to C# (ILSpy)','Full C# projects per assembly plus a searchable source index (needs .NET SDK + ilspycmd).',self._dm_decompile),
-                 ('Search decompiled source','Find classes, methods and text across the decompiled client.',self._dm_search_source),
-                 ('Track client version','Fingerprint an install; when it changed, diff assets and write a “datamined changes” wiki page.',self._dm_track_versions),
-                 ('Extract audio bank (.xwb)','XACT wave banks to WAV files (PCM / ADPCM); other codecs saved raw.',self._dm_wave_bank),
-                 ('Compare definitions between builds','Added/removed message classes, field changes and renumbered opcodes.',self._protocol_diff),
-                 ('Protocol message browser','Hex view per message type, field inference and schema editing; exports Wireshark/ImHex/Kaitai.',self._open_message_browser),
-                 ('Recover ALL installations','Run Full Recovery on every configured Game/Steam/launcher folder.',self._start_all_recovery),
-                 ('Rebuild ship hitboxes','Corpus, sail and mast hitboxes for every recovered ship, built with the client\'s own hitbox rules.',self._dm_hitboxes),
-                 ('Damage model reference','How the client applies hull, sail, crew, fire and flooding damage, with a hit simulator.',self._dm_damage_model),
-                 ('Unpack launcher code (app.asar)','Extract the Electron launcher\'s JavaScript so it can be read and searched.',self._dm_asar),
-                 ('Free disk space','Remove duplicate Catalog-2, Catalog-3… exports (about 2.3 GB each), keeping the newest.',self._dm_cleanup),
-                 ('Calibrate cannonball damage','Log measured hits (cannon, ammo, target, HP before/after) and fit the simulators\' damage to them.',self._dm_calibrate),
-                 ('Battle & boarding simulators','3D battles with the real ship, tower and fort models: fleets, port battles, orders, scripts, batch runs; plus the boarding fight.',self._open_simulators),
-                 ('Publish wiki to Band of Misfits','Upload the built wiki to bandofmisfits.org (needs an upload token from Dashboard → Wiki → Compendium).',self._publish_bom),
-                 ('Publish wiki to wosbwiki.org','Push the built wiki to its private GitHub repository; Cloudflare Pages deploys it to wosbwiki.org (docs/WOSBWIKI-HOSTING.md).',self._publish_cloudflare),
-                 ('Publish wiki to GitHub Pages','Push the built wiki folder to a gh-pages branch so the community can use it at <you>.github.io.',self._publish_wiki),
-                 ('Build wiki website','A public fan wiki: ship/cannon/item pages, categories, guides, battle/boarding/damage simulators, wind and comparison tools.',self._build_wiki_site)]
-        for i,(title,desc,cmd) in enumerate(actions):
-            card=ttk.Frame(grid,style='Card.TFrame',padding=12);card.grid(row=i//3,column=i%3,sticky='nsew',padx=(0,10),pady=(0,10))
-            ttk.Label(card,text=title,style='CardTitle.TLabel').pack(anchor='w')
-            ttk.Label(card,text=desc,style='CardMuted.TLabel',wraplength=320,justify='left').pack(anchor='w',pady=(4,8))
-            ttk.Button(card,text='Run',style='Small.TButton',command=cmd).pack(anchor='w')
-        for col in range(3):grid.columnconfigure(col,weight=1)
+        area=self._scroll_area(parent)
+        sections=[
+            ('1. Assets, Shaders, Textures & Local Recreation',[
+                ('Open Asset Studio (Textures, Shaders, Models)','Live texture viewer with PBR normal/roughness splits, all 36 FX9 shaders, textured GLB exporter, and 1-click local recreation.',lambda:self._open_studio_tab(0)),
+                ('Decode coverage report','Every file type in an install, which decoder handles it, and what is still undecoded.',self._dm_coverage),
+                ('Extract audio bank (.xwb)','XACT wave banks to WAV files (PCM / ADPCM); other codecs saved raw.',self._dm_wave_bank),
+                ('Track client version','Fingerprint an install; when it changed, diff assets and write a “datamined changes” wiki page.',self._dm_track_versions),
+                ('Unpack launcher code (app.asar)','Extract the Electron launcher\'s JavaScript so it can be read and searched.',self._dm_asar),
+                ('Recover ALL installations','Run Full Recovery on every configured Game/Steam/launcher folder.',self._start_all_recovery),
+            ]),
+            ('2. Client Code, Formulas & Protocol',[
+                ('Open Code & Formulas Inspector','Browse Common.dll & TheraEngine.dll classes, view annotated IL without ILSpy, and extract verified formulas.',lambda:self._open_code_tab(0)),
+                ('Decompile client to C# (ILSpy)','Full C# projects per assembly plus a searchable source index (needs .NET SDK + ilspycmd).',self._dm_decompile),
+                ('Search decompiled source','Find classes, methods and text across the decompiled client.',self._dm_search_source),
+                ('Extract message definitions','Message classes, wire field order and opcode enums from client / Steam / launcher assemblies.',self._protocol_extract),
+                ('Compare definitions between builds','Added/removed message classes, field changes and renumbered opcodes.',self._protocol_diff),
+                ('Protocol message browser','Hex view per message type, field inference and schema editing; exports Wireshark/ImHex/Kaitai.',self._open_message_browser),
+            ]),
+            ('3. Combat, Hitboxes & Simulators',[
+                ('Rebuild ship hitboxes','Corpus, sail and mast hitboxes for every recovered ship, built with the client\'s own hitbox rules.',self._dm_hitboxes),
+                ('Damage model reference','How the client applies hull, sail, crew, fire and flooding damage, with a hit simulator.',self._dm_damage_model),
+                ('Calibrate cannonball damage','Log measured hits (cannon, ammo, target, HP before/after) and fit the simulators\' damage to them.',self._dm_calibrate),
+                ('Battle & boarding simulators','3D battles with the real ship, tower and fort models: fleets, port battles, orders, scripts, batch runs; plus the boarding fight.',self._open_simulators),
+            ]),
+            ('4. Wiki Publishing & Maintenance',[
+                ('Build wiki website','A public fan wiki: ship/cannon/item pages, categories, guides, battle/boarding/damage simulators, wind and comparison tools.',self._build_wiki_site),
+                ('Publish wiki to wosbwiki.org','Push the built wiki to its private GitHub repository; Cloudflare Pages deploys it to wosbwiki.org (docs/WOSBWIKI-HOSTING.md).',self._publish_cloudflare),
+                ('Publish wiki to Band of Misfits','Upload the built wiki to bandofmisfits.org (needs an upload token from Dashboard → Wiki → Compendium).',self._publish_bom),
+                ('Publish wiki to GitHub Pages','Push the built wiki folder to a gh-pages branch so the community can use it at <you>.github.io.',self._publish_wiki),
+                ('Free disk space','Remove duplicate Catalog-2, Catalog-3… exports (about 2.3 GB each), keeping the newest.',self._dm_cleanup),
+            ]),
+        ]
+        row_cursor=0
+        for sec_title,items in sections:
+            ttk.Label(area,text=sec_title,style='Section.TLabel').grid(row=row_cursor,column=0,columnspan=3,sticky='w',pady=(10 if row_cursor else 2,6))
+            row_cursor+=1
+            for i,(title,desc,cmd) in enumerate(items):
+                r=row_cursor+(i//3);c=i%3
+                card=ttk.Frame(area,style='Card.TFrame',padding=12);card.grid(row=r,column=c,sticky='nsew',padx=(0,10),pady=(0,10))
+                ttk.Label(card,text=title,style='CardTitle.TLabel').pack(anchor='w')
+                ttk.Label(card,text=desc,style='CardMuted.TLabel',wraplength=310,justify='left').pack(anchor='w',pady=(4,8))
+                ttk.Button(card,text='Open' if title.startswith('Open ') else 'Run',style='Accent.TButton' if title.startswith('Open ') else 'Small.TButton',command=cmd).pack(anchor='w')
+            row_cursor+=(len(items)+2)//3
+        for col in range(3):area.columnconfigure(col,weight=1)
         ttk.Label(parent,text='Results open in a sortable table view and are saved under your data folder → Research. '
                   'Nothing in the game folder is modified and no game code is executed.',style='Muted.TLabel',wraplength=1000).pack(anchor='w',pady=8)
 

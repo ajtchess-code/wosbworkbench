@@ -169,7 +169,9 @@
         else if (d.k === 'view') { st.view = +e.target.value; render(); }
         else if (d.k === 'look') { st.look = e.target.checked; render(); }
         else if (d.k === 'deco3d') {
-          const box = $('.ip-deco'); box.innerHTML = '';
+          const box = $('.ip-deco');
+          box.querySelectorAll('.iv').forEach((old) => old._ivDispose && old._ivDispose());
+          box.innerHTML = '';
           if (e.target.value) { const v = document.createElement('div'); v.className = 'iv'; Object.assign(v.dataset, { model: 'EnvDecorElements', mesh: e.target.value, pack: '../pack/', auto: '1' }); box.appendChild(v); window.ItemViewer && window.ItemViewer.mount(v); }
         }
       });

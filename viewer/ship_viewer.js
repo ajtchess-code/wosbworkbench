@@ -35,16 +35,33 @@ function entryPoint(M,x,z,dx,dz){x=Math.max(M.cx-M.hl,Math.min(M.cx+M.hl,x));z=M
  const tx=dx>0?(x-(M.cx-M.hl))/dx:dx<0?(x-(M.cx+M.hl))/dx:1e9,tz=dz>0?(z-(M.cz-M.hw))/dz:dz<0?(z-(M.cz+M.hw))/dz:1e9;const t=Math.max(0,Math.min(tx,tz));return [x-dx*t,z-dz*t]}
 const b64=(s,T)=>{const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new T(u.buffer)};
 
-const VS=`attribute vec3 p;attribute vec3 n;attribute vec2 uv;attribute vec3 col;uniform mat4 vp;uniform mat4 mdl;varying vec3 vn;varying vec2 vuv;varying vec3 vc;varying float vy;
-void main(){vec4 w=mdl*vec4(p,1.0);vn=mat3(mdl)*n;vuv=uv;vc=col;vy=w.y;gl_Position=vp*w;}`;
-const FS=`precision mediump float;varying vec3 vn;varying vec2 vuv;varying vec3 vc;varying float vy;uniform sampler2D tex;uniform sampler2D d1;uniform sampler2D d2;uniform sampler2D d3;
-uniform float useTex,useCol,cut,alpha;uniform vec3 useDec;uniform vec3 base;uniform vec3 L;
+const VS=`attribute vec3 p;attribute vec3 n;attribute vec2 uv;attribute vec3 col;uniform mat4 vp;uniform mat4 mdl;varying vec3 vn;varying vec2 vuv;varying vec3 vc;varying vec3 vw;
+void main(){vec4 w=mdl*vec4(p,1.0);vn=mat3(mdl)*n;vuv=uv;vc=col;vw=w.xyz;gl_Position=vp*w;}`;
+// Shaders derived directly from decoded CommonWorldShader.xnb (Object_00_ps & Sail_00_ps):
+// two-sided normal flip, ocean waterline bounce tint, underwater darkening, Phong specular,
+// and exact backlit sail subsurface scattering.
+const FS=`precision mediump float;varying vec3 vn;varying vec2 vuv;varying vec3 vc;varying vec3 vw;uniform sampler2D tex;uniform sampler2D d1;uniform sampler2D d2;uniform sampler2D d3;
+uniform float useTex,useCol,cut,alpha,isSail;uniform vec3 useDec;uniform vec3 base;uniform vec3 L;uniform vec3 eye;
 void main(){vec4 c=useTex>0.5?texture2D(tex,vuv):vec4(base,1.0);if(c.a<cut)discard;
  if(useDec.x>0.5){vec4 d=texture2D(d1,vuv);c.rgb=mix(c.rgb,d.rgb,d.a);}
  if(useDec.y>0.5){vec4 d=texture2D(d2,vuv);c.rgb=mix(c.rgb,d.rgb,d.a);}
  if(useDec.z>0.5){vec4 d=texture2D(d3,vuv);c.rgb=mix(c.rgb,d.rgb,d.a);}
  if(useCol>0.5)c.rgb=mix(c.rgb*0.25,vc,0.88);
- float lam=0.5+0.6*abs(dot(normalize(vn),L));gl_FragColor=vec4(c.rgb*lam,c.a*alpha);}`;
+ vec3 N=normalize(gl_FrontFacing?vn:-vn);vec3 V=normalize(vw-eye);
+ if(isSail>0.5){
+  float ndl=dot(N,L),side=ndl>=0.0?1.0:0.6,s=clamp(abs(ndl),0.0,1.0);
+  float cloth=side*s*s*(3.0-2.0*s);
+  float trans=pow(max(0.0,dot(L,V)),0.77)*0.45;
+  float diff=0.67*cloth+trans+0.15;
+  gl_FragColor=vec4(c.rgb*(vec3(0.32,0.34,0.36)+vec3(0.78,0.77,0.74)*diff),c.a*alpha);
+ }else{
+  float ndl=max(0.0,dot(N,L));
+  vec3 R=reflect(V,N);float spec=pow(max(0.0,dot(R,L)),24.0)*(useCol>0.5?0.06:0.20);
+  float down=max(0.0,-N.y),bounce=down*down*(1.0-clamp(0.03*max(0.0,vw.y),0.0,1.0));
+  vec3 light=vec3(0.36,0.38,0.41)+vec3(0.76,0.75,0.72)*ndl+bounce*vec3(0.0,0.1329,0.2155);
+  float sub=vw.y<0.0?clamp(1.0+vw.y*0.18,0.45,1.0):1.0;
+  gl_FragColor=vec4(c.rgb*light*sub+vec3(spec),c.a*alpha);
+ }}`;
 const LVS=`attribute vec3 p;uniform mat4 vp;void main(){gl_Position=vp*vec4(p,1.0);}`,LFS=`precision mediump float;uniform vec4 col;void main(){gl_FragColor=col;}`;
 
 function mount(el,opts){
@@ -81,11 +98,11 @@ function mount(el,opts){
   <div class="sv-shots"></div></div></div>`;
  const cv=el.querySelector('.sv-gl'),gl=cv.getContext('webgl',{antialias:true,premultipliedAlpha:false});
  if(!gl){el.querySelector('.sv-load').textContent='WebGL is not available in this browser.';return}
- gl.getExtension('OES_element_index_uint');
+ const extU32=!!gl.getExtension('OES_element_index_uint');
  const prog=(vs,fs)=>{const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);gl.attachShader(p,sh)}gl.linkProgram(p);return p};
  const P=prog(VS,FS),LP=prog(LVS,LFS);const U=n=>gl.getUniformLocation(P,n),A=n=>gl.getAttribLocation(P,n);
  const st={ship:start.n,mdl:true,hull:true,hmesh:false,masts:false,sailb:false,water:true,paint:'dir',bearing:90,gun:el.querySelector('[data-k=gun]').value,ammo:el.querySelector('[data-k=ammo]').value,aimy:4,skin:'',sail:'',flag:'',flag2:'',fig:'',pats:PATS.map(()=>({tex:'',on:new Set()})),edit:-1};
- const models={},textures={},pending={};let yaw=-0.9,pitch=0.32,dist=0,target=[0,8,0],shotsLog=[],ball=null,marks=[];
+ const models={},textures={},pending={};let yaw=-0.9,pitch=0.32,dist=0,target=[0,8,0],shotsLog=[],ball=null,marks=[],loadGen=0,lastHud='';
  const base=V.pack||'../pack/';
  window.WOSB_PACK=ix=>{V._ix=ix;loadShip()};
  window.WOSB_MODEL=(n,m)=>{models[n]=upload(m);(pending[n]||[]).forEach(f=>f());delete pending[n];draw()};
@@ -97,18 +114,22 @@ function mount(el,opts){
  const script=src=>{const s=document.createElement('script');s.src=src;s.onerror=()=>{el.querySelector('.sv-load').textContent='The model pack is not published with this build.'};document.head.appendChild(s)};
  const loadedTex=new Set();function tex(name){if(!name)return null;const k=name.toLowerCase();if(textures[k])return textures[k];
   const e=V._ix&&V._ix.textures[k];if(e&&e.file&&!loadedTex.has(k)){loadedTex.add(k);script(base+e.file)}return null}
- function needModel(n,f){if(models[n])return f&&f();(pending[n]=pending[n]||[]).push(f||(()=>{}));if(pending[n].length===1){const e=V._ix&&V._ix.models[n];if(e&&e.file)script(base+e.file);else el.querySelector('.sv-load').textContent='This ship isn\'t in the model pack.'}}
+ function needModel(n,f){if(models[n])return f&&f();const e=V._ix&&V._ix.models[n];if(!e||!e.file){el.querySelector('.sv-load').textContent='This ship isn\'t in the model pack.';return}
+  (pending[n]=pending[n]||[]).push(f||(()=>{}));if(pending[n].length===1)script(base+e.file)}
  function upload(m){const groups=m.groups.map(g=>{const q=b64(g.p,Int16Array),nr=b64(g.nr,Int8Array),cnt=q.length/3;const pos=new Float32Array(q.length);
    for(let i=0;i<q.length;i++)pos[i]=(q[i]+32767)*m.scale[i%3]+m.min[i%3];const nor=new Float32Array(nr.length);for(let i=0;i<nr.length;i++)nor[i]=nr[i]/127;
    let uv;if(g.uq){const u=b64(g.uq,Int16Array);uv=new Float32Array(u.length);for(let i=0;i<u.length;i++)uv[i]=(u[i]+32767)*g.usc[i%2]+g.umin[i%2]}else uv=new Float32Array(cnt*2);
-   const idx=b64(g.i,g.i32?Uint32Array:Uint16Array);const mk=(data,tgt=gl.ARRAY_BUFFER)=>{const b=gl.createBuffer();gl.bindBuffer(tgt,b);gl.bufferData(tgt,data,gl.STATIC_DRAW);return b};
-   return {mesh:g.mesh,mat:g.mat,kind:g.kind,tex:g.tex,pos,nor,n:idx.length,i32:!!g.i32,bp:mk(pos),bn:mk(nor),bu:mk(uv),bc:mk(new Float32Array(cnt*3)),bi:mk(idx,gl.ELEMENT_ARRAY_BUFFER),col:new Float32Array(cnt*3)}});
+   const use32=!!g.i32&&extU32;const idx=b64(g.i,g.i32?Uint32Array:Uint16Array);const mk=(data,tgt=gl.ARRAY_BUFFER)=>{const b=gl.createBuffer();gl.bindBuffer(tgt,b);gl.bufferData(tgt,data,gl.STATIC_DRAW);return b};
+   // Guard misclassified hull/rigging meshes whose material name contains "redsail"
+   let kind=g.kind;const ml=(g.mat||'').toLowerCase(),mn=(g.mesh||'').toLowerCase();
+   if(kind==='sail'&&(/hull|corpus|deck|cabin|rudder|gun|cannon/i.test(ml)||/hull|corpus|vants|mast/i.test(mn)))kind=/vant|mast/i.test(mn)?'mast':'hull';
+   return {mesh:g.mesh,mat:g.mat,kind,tex:g.tex,pos,nor,n:idx.length,i32:use32,bp:mk(pos),bn:mk(nor),bu:mk(uv),bc:mk(new Float32Array(cnt*3)),bi:mk(use32?idx:new Uint16Array(idx),gl.ELEMENT_ARRAY_BUFFER),col:new Float32Array(cnt*3)}});
   return {groups,bounds:m.bounds}}
  const ship=()=>ships.find(s=>s.n===st.ship);
  const hullBox=()=>{const z=(ship().zones||[]).find(z=>z.t==='hull');return z?z.b:null};
- function loadShip(){const s=ship();el.querySelector('.sv-load').hidden=false;el.querySelector('.sv-load').textContent='Loading model…';
+ function loadShip(){const s=ship(),gen=++loadGen;st.skin='';el.querySelector('.sv-load').hidden=false;el.querySelector('.sv-load').textContent='Loading model…';
   const sk=el.querySelector('[data-k=skin]');sk.innerHTML='<option value="">Default</option>';
-  needModel(s.model,()=>{el.querySelector('.sv-load').hidden=true;const m=models[s.model];const mats=new Set(m.groups.map(g=>g.mat.toLowerCase()));
+  needModel(s.model,()=>{if(gen!==loadGen)return;el.querySelector('.sv-load').hidden=true;const m=models[s.model];const mats=new Set(m.groups.map(g=>g.mat.toLowerCase()));
    const fits=des.skins.filter(d=>Object.keys(d.table).some(k=>mats.has(k.toLowerCase())));sk.innerHTML='<option value="">Default</option>'+fits.map(d=>`<option value="${esc(d.id)}">${esc(d.n)}</option>`).join('');
    const sm=s.sailmap||{};const all=Object.values(sm).map(v=>v[0]),anim=Object.values(sm).filter(v=>v[1]).map(v=>v[0]);
    st.pats.forEach((P,k)=>{P.on=new Set(PATS[k].def==='all'?all:anim)});st.flagMeshes=[...new Set(m.groups.filter(g=>g.kind==='flag').map(g=>flagKey(g.mesh)))].sort();
@@ -134,35 +155,36 @@ function mount(el,opts){
  // ---------------------------------------------------------------- designs
  function groupTex(g){const lo=g.mat.toLowerCase();
   if(st.skin){const d=des.skins.find(x=>x.id===st.skin);const t=d&&Object.entries(d.table).find(([k])=>k.toLowerCase()===lo);if(t){const tt=tex(t[1]);if(tt)return tt}}
-  if(st.sail&&g.kind==='sail'&&lo.startsWith('sail')){const part=lo.includes('_')?lo.slice(lo.indexOf('_')+1):'main';const tt=tex(st.sail+part)||tex(st.sail+'main');if(tt)return tt}
+  if(st.sail&&g.kind==='sail'&&(lo.startsWith('sail')||lo.includes('sail'))){const part=lo.includes('_')?lo.slice(lo.indexOf('_')+1):'main';const tt=tex(st.sail+part)||tex(st.sail+'main')||tex(st.sail);if(tt)return tt}
   if(g.kind==='flag'){const fi=(st.flagMeshes||[]).indexOf(flagKey(g.mesh));const want=fi>0?st.flag2:st.flag;if(want){const tt=tex(want);if(tt)return tt}}
   return g.tex?tex(g.tex):null}
  // ---------------------------------------------------------------- drawing
  const water=(()=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-400,0,-400,400,0,-400,400,0,400,-400,0,-400,400,0,400,-400,0,400]),gl.STATIC_DRAW);return b})();
  const lineBuf=gl.createBuffer();
- function viewProj(){const w=cv.clientWidth,h=cv.clientHeight;const eye=[target[0]+Math.cos(pitch)*Math.cos(yaw)*dist,target[1]+Math.sin(pitch)*dist,target[2]+Math.cos(pitch)*Math.sin(yaw)*dist];
+ function viewProj(){const w=Math.max(1,cv.clientWidth),h=Math.max(1,cv.clientHeight);const eye=[target[0]+Math.cos(pitch)*Math.cos(yaw)*dist,target[1]+Math.sin(pitch)*dist,target[2]+Math.cos(pitch)*Math.sin(yaw)*dist];
   return {vp:M4.mul(M4.persp(0.8,w/h,0.5,dist*8+500),M4.look(eye,target,[0,1,0])),eye}}
  function boxLines(b){const v=[];for(const x of [b.min[0],b.max[0]])for(const y of [b.min[1],b.max[1]])for(const z of [b.min[2],b.max[2]])v.push([x,y,z]);
   const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];return E.flatMap(([a,c])=>[...v[a],...v[c]])}
  function lines(vp,arr,col){if(!arr.length)return;gl.useProgram(LP);gl.bindBuffer(gl.ARRAY_BUFFER,lineBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.DYNAMIC_DRAW);
   const a=gl.getAttribLocation(LP,'p');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.uniformMatrix4fv(gl.getUniformLocation(LP,'vp'),false,vp);
   gl.uniform4fv(gl.getUniformLocation(LP,'col'),col);gl.drawArrays(gl.LINES,0,arr.length/3);gl.disableVertexAttribArray(a)}
- function drawGroups(m,mdl,vp,filter,forceTex){gl.useProgram(P);gl.uniformMatrix4fv(U('vp'),false,vp);gl.uniformMatrix4fv(U('mdl'),false,mdl);gl.uniform3fv(U('L'),norm([0.4,0.9,0.3]));gl.uniform1f(U('alpha'),1);
+ function drawGroups(m,mdl,vp,eye,filter,forceTex){gl.useProgram(P);gl.uniformMatrix4fv(U('vp'),false,vp);gl.uniformMatrix4fv(U('mdl'),false,mdl);gl.uniform3fv(U('L'),norm([0.4,0.9,0.3]));gl.uniform3fv(U('eye'),eye);gl.uniform1f(U('alpha'),1);
   for(const g of m.groups){if(filter&&!filter(g))continue;const t=forceTex||groupTex(g);
    const loc={p:A('p'),n:A('n'),uv:A('uv'),col:A('col')};for(const [k,b,sz] of [['p',g.bp,3],['n',g.bn,3],['uv',g.bu,2],['col',g.bc,3]]){if(loc[k]<0)continue;gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(loc[k]);gl.vertexAttribPointer(loc[k],sz,gl.FLOAT,false,0,0)}
    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(U('tex'),0);gl.uniform1f(U('useTex'),t?1:0);
    const si=g.kind==='sail'?(ship().sailmap||{})[g.mesh]:null;const on=[0,0,0];
    st.pats.forEach((P,k)=>{const dt=si&&P.tex&&P.on.has(si[0])?tex(P.tex):null;gl.activeTexture(gl.TEXTURE1+k);gl.bindTexture(gl.TEXTURE_2D,dt);gl.uniform1i(U('d'+(k+1)),1+k);on[k]=dt?1:0});gl.uniform3fv(U('useDec'),on);
-   gl.uniform1f(U('useCol'),g.useCol&&st.paint!=='none'?1:0);gl.uniform1f(U('cut'),g.kind==='sail'||g.kind==='flag'||g.kind==='mast'?0.4:0.05);
+   gl.uniform1f(U('useCol'),g.useCol&&st.paint!=='none'?1:0);gl.uniform1f(U('isSail'),g.kind==='sail'||g.kind==='flag'?1:0);gl.uniform1f(U('cut'),g.kind==='sail'||g.kind==='flag'||g.kind==='mast'?0.4:0.05);
    gl.uniform3fv(U('base'),g.kind==='sail'?[0.92,0.9,0.84]:g.kind==='mast'?[0.42,0.3,0.2]:[0.55,0.45,0.35]);
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,g.bi);gl.drawElements(gl.TRIANGLES,g.n,g.i32?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT,0);
    for(const k in loc)if(loc[k]>=0)gl.disableVertexAttribArray(loc[k])}}
  let raf=0;function draw(){if(!raf)raf=requestAnimationFrame(frame)}
- function frame(t){raf=0;const w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==w*devicePixelRatio){cv.width=w*devicePixelRatio;cv.height=h*devicePixelRatio}
+ function frame(t){raf=0;const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+  const dpr=window.devicePixelRatio||1,rw=Math.round(w*dpr),rh=Math.round(h*dpr);if(cv.width!==rw||cv.height!==rh){cv.width=rw;cv.height=rh}
   gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0.78,0.86,0.92,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
-  const s=ship(),m=models[s.model];const {vp}=viewProj();const I=M4.trs([0,0,0],1);
-  if(m&&st.mdl){drawGroups(m,I,vp,st.fig?g=>!/bowfigure|figure/i.test(g.mesh):null);
-   if(st.fig&&models.BowFigures&&s.fig){const sc=0.15+0.6*(s.half||8)/(V.refHalf||8);drawGroups(models.BowFigures,M4.trs(s.fig,sc),vp,g=>g.mesh.toLowerCase().startsWith(st.fig.toLowerCase()+'_')||g.mesh.toLowerCase()===st.fig.toLowerCase())}}
+  const s=ship(),m=models[s.model];const {vp,eye}=viewProj();const I=M4.trs([0,0,0],1);
+  if(m&&st.mdl){drawGroups(m,I,vp,eye,st.fig?g=>!/bowfigure|figure/i.test(g.mesh):null);
+   if(st.fig&&models.BowFigures&&s.fig){const sc=0.15+0.6*(s.half||8)/(V.refHalf||8);drawGroups(models.BowFigures,M4.trs(s.fig,sc),vp,eye,g=>g.mesh.toLowerCase().startsWith(st.fig.toLowerCase()+'_')||g.mesh.toLowerCase()===st.fig.toLowerCase())}}
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   if(st.water){gl.useProgram(LP);gl.bindBuffer(gl.ARRAY_BUFFER,water);const a=gl.getAttribLocation(LP,'p');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
    gl.uniformMatrix4fv(gl.getUniformLocation(LP,'vp'),false,vp);gl.uniform4fv(gl.getUniformLocation(LP,'col'),[0.16,0.42,0.6,0.45]);gl.depthMask(false);gl.drawArrays(gl.TRIANGLES,0,6);gl.depthMask(true);gl.disableVertexAttribArray(a)}
@@ -176,7 +198,8 @@ function mount(el,opts){
   if(ball){const now=performance.now(),f=Math.min(1,(now-ball.t0)/ball.ms),p=add(ball.o,mulv(ball.d,ball.len*f));lines(vp,[...ball.o,...p],[0.15,0.15,0.18,0.6]);lines(vp,cross3(p,0.9),[0.05,0.05,0.05,1]);
    if(f<1)draw();else{const done=ball;ball=null;done.end()}}
   gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-  el.querySelector('.sv-hud').innerHTML=`<b>${esc(s.n)}</b> · HP ${Math.round(s.hp||0).toLocaleString()} · armor ${(s.armor??0).toFixed(1)}${hullBox()?'':' · no rebuilt hitbox for this ship'}`}
+  const hud=`<b>${esc(s.n)}</b> · HP ${Math.round(s.hp||0).toLocaleString()} · armor ${(s.armor??0).toFixed(1)}${hullBox()?'':' · no rebuilt hitbox for this ship'}`;
+  if(hud!==lastHud){lastHud=hud;el.querySelector('.sv-hud').innerHTML=hud}}
  const cross3=(p,r)=>[p[0]-r,p[1],p[2],p[0]+r,p[1],p[2],p[0],p[1]-r,p[2],p[0],p[1]+r,p[2],p[0],p[1],p[2]-r,p[0],p[1],p[2]+r];
  // ---------------------------------------------------------------- firing
  function fireAt(aim){const box=hullBox();if(!box)return;const b=st.bearing*Math.PI/180,dir=norm([-Math.cos(b),0,-Math.sin(b)]);const len=140;

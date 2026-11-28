@@ -308,9 +308,10 @@ function ballStep(b,dt){
  const m=S.speedMul(Math.min(1,b.trav/b.dist),b.dist);b.trav+=b.spd*m*dt;b.time+=dt;
  const tt=Math.min(1,b.trav/b.dist);const cur=[b.x0+b.dx*b.trav+b.vx*b.time,S.ballHeight(tt,b.shot,b.y0)-b.drop*tt,b.z0+b.dz*b.trav+b.vz*b.time];
  if(!quiet){b.trail.push(cur);if(b.trail.length>14)b.trail.shift()}
- for(const v of units){if(v.id===b.from||v.st.destroyed||v.down||b.hitShips.includes(v.id))continue;
+ const src=units.find(u=>u.id===b.from)||{stats:{dmg:0,hit:0},id:b.from,team:-1};
+ for(const v of units){if(v.id===b.from||v.team===src.team||v.st.destroyed||v.down||b.hitShips.includes(v.id))continue;
   if(Math.abs(v.x-cur[0])>(v.type==='ship'?30:120)||Math.abs(v.z-cur[2])>(v.type==='ship'?30:120))continue;
-  const la=toLocal(v,prev),lb=toLocal(v,cur),box=shipBox(v);const src=units.find(u=>u.id===b.from)||{stats:{dmg:0,hit:0},id:b.from};
+  const la=toLocal(v,prev),lb=toLocal(v,cur),box=shipBox(v);
   if(segBox(la,lb,box)!==null){
    if(PB.on&&!PB.attackable(src,v))return false;
    const t0=segBox(la,lb,box);const lx=la[0]+(lb[0]-la[0])*t0,lz=la[2]+(lb[2]-la[2])*t0;
@@ -399,7 +400,7 @@ function whoList(who){if(who==='all')return units.filter(u=>u.type==='ship');if(
 function runScript(){for(const s of script){if(s.done||t<s.at)continue;s.done=true;const L=whoList(s.who);
  if(s.cmd==='wind'){windNow=(+s.args||0)%360;$('wind').value=windNow;$('windv').textContent=Math.round(windNow);log(`script: wind from ${windNow}°`);continue}
  if(s.cmd==='move'){const pts=s.args.split(/\s+/).map(p=>p.split(',').map(Number)).filter(p=>p.length===2&&p.every(isFinite));if(pts.length){issue(L,'move',pts[0],false);for(const p of pts.slice(1)){const lead=L.find(u=>u.mode==='move');if(lead)lead.path.push(p)}}}
- else if(s.cmd==='attack'){const a=s.args.trim();let tg=null;const id=/#(\d+)/.exec(a);const team=L[0]?L[0].team:0;const en=units.filter(v=>v.team!==team&&!v.st.destroyed&&!v.down);
+ else if(s.cmd==='attack'){if(!L.length)continue;const a=s.args.trim();let tg=null;const id=/#(\d+)/.exec(a);const team=L[0].team;const en=units.filter(v=>v.team!==team&&!v.st.destroyed&&!v.down);
   if(id)tg=units.find(v=>v.id===+id[1]);else if(a==='tower')tg=en.filter(v=>v.type==='tower'&&!/fort/.test(v.kind)).sort((x,y)=>dist2(x,L[0])-dist2(y,L[0]))[0];else if(a==='fort')tg=en.find(v=>/fort/.test(v.kind));else tg=en.sort((x,y)=>dist2(x,L[0])-dist2(y,L[0]))[0];
   if(tg)issue(L,'attack',tg.id)}
  else if(['hold','engage','retreat'].includes(s.cmd))issue(L,s.cmd);
@@ -484,8 +485,10 @@ function uploadGroup(g,kind){const gl=GL.gl;const vao=gl.createVertexArray();gl.
  const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,g.i,gl.STATIC_DRAW);
  return {vao,count:g.i.length,itype:g.i instanceof Uint32Array?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT,kind,mat:g.mat,tex:g.tex,terrain:g.terrain||null}}
 function dequv(q,mn,sc){const o=new Float32Array(q.length);for(let i=0;i<q.length;i++)o[i]=(q[i]+32767)*sc[i&1]+mn[i&1];return o}
-function addModel(name,m){if(!GL.gl)return;const groups=m.groups.map(g=>uploadGroup({q:b64(g.p,Int16Array),nr:b64(g.nr,Int8Array),uv:g.uq?dequv(b64(g.uq,Int16Array),g.umin,g.usc):b64(g.uv,Float32Array),i:b64(g.i,g.i32?Uint32Array:Uint16Array),mat:g.mat,tex:g.tex,terrain:g.terrain},g.kind));
- GL.models[name]={groups,qmin:m.min,qscale:m.scale,bounds:m.bounds};for(const g of groups){if(g.tex)loadTexture(g.tex);if(g.terrain)g.terrain.forEach(loadTexture)}packStatus()}
+function addModel(name,m){if(!GL.gl)return;const groups=m.groups.map(g=>{const q=b64(g.p,Int16Array);let kind=g.kind;const ml=(g.mat||'').toLowerCase(),mn=(g.mesh||'').toLowerCase();
+  if(kind==='sail'&&(/hull|corpus|deck|cabin|rudder|gun|cannon/i.test(ml)||/hull|corpus|vants|mast/i.test(mn)))kind=/vant|mast/i.test(mn)?'mast':'hull';
+  return uploadGroup({q,nr:b64(g.nr,Int8Array),uv:g.uq?dequv(b64(g.uq,Int16Array),g.umin,g.usc):(g.uv?b64(g.uv,Float32Array):new Float32Array(q.length/3*2)),i:b64(g.i,g.i32?Uint32Array:Uint16Array),mat:g.mat,tex:g.tex,terrain:g.terrain},kind)});
+ GL.models[name]={groups,qmin:m.min,qscale:m.scale,bounds:m.bounds,foot:m.foot||null};for(const g of groups){if(g.tex)loadTexture(g.tex);if(g.terrain)g.terrain.forEach(loadTexture)}packStatus()}
 function addTexture(name,uri){const gl=GL.gl;if(!gl)return;const img=new Image();img.onload=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
   gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
   const ext=gl.getExtension('EXT_texture_filter_anisotropic');if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,8);GL.tex[name]=t;packStatus()};img.src=uri}
@@ -493,8 +496,10 @@ function addTexture(name,uri){const gl=GL.gl;if(!gl)return;const img=new Image()
 const PACK={base:D.packBase||null,index:null,pending:{},files:null};
 window.WOSB_PACK=ix=>{PACK.index=ix;packStatus();ensureModels();for(const t of Object.values(ix.env||{}))loadTexture(t)};window.WOSB_MODEL=(n,m)=>{delete PACK.pending[n];addModel(n,m)};window.WOSB_TEX=(n,uri)=>addTexture(n,uri);
 function loadScriptUrl(url){const s=document.createElement('script');s.src=url;s.onerror=()=>{};document.head.appendChild(s)}
-function loadPackFile(rel){if(PACK.files){const f=PACK.files[rel];if(!f)return;f.text().then(txt=>{const m=/^(WOSB_\w+)\(("(?:[^"\\]|\\.)*"),?([\s\S]*)\);\s*$/.exec(txt.trim());if(!m)return;
-  const name=JSON.parse(m[2]),body=m[3]?JSON.parse(m[3]):null;if(m[1]==='WOSB_PACK')WOSB_PACK(JSON.parse(m[2]));else if(m[1]==='WOSB_MODEL')WOSB_MODEL(name,body);else if(m[1]==='WOSB_TEX')WOSB_TEX(name,body)})}
+function loadPackFile(rel){if(PACK.files){const f=PACK.files[rel];if(!f)return;f.text().then(txt=>{const t=txt.trim();
+  const pm=/^WOSB_PACK\(([\s\S]*)\);?$/.exec(t);if(pm){WOSB_PACK(JSON.parse(pm[1]));return}
+  const m=/^(WOSB_\w+)\(("(?:[^"\\]|\\.)*"),\s*([\s\S]*)\);?$/.exec(t);if(!m)return;
+  const name=JSON.parse(m[2]),body=JSON.parse(m[3]);if(m[1]==='WOSB_MODEL')WOSB_MODEL(name,body);else if(m[1]==='WOSB_TEX')WOSB_TEX(name,body)})}
  else if(PACK.base)loadScriptUrl(PACK.base+rel)}
 function loadTexture(name){if(GL.tex[name]||GL.tex[name]===null)return;GL.tex[name]=null;const e=PACK.index&&PACK.index.textures[name];if(e)loadPackFile(e.file)}
 function wantModel(name){if(!name||!PACK.index||GL.models[name]||PACK.pending[name])return;const e=PACK.index.models[name];if(!e||!e.file)return;PACK.pending[name]=1;loadPackFile(e.file)}
@@ -528,7 +533,7 @@ function mm(x,y,z,h,s,roll){const c=Math.cos(h*DEG),sn=Math.sin(h*DEG),cr=Math.c
 function boxMatrix(u,b,s,yoff,roll){const ext=[0,1,2].map(i=>b.max[i]-b.min[i]);const M=mm(u.x,yoff,u.z,u.h,s,roll);
  const L=new Float32Array([ext[0],0,0,0,0,ext[1],0,0,0,0,ext[2],0,b.min[0],b.min[1],b.min[2],1]);return mul4(M,L)}
 function mul4(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s}return o}
-function drawGL(list){const gl=GL.gl;if(!gl)return;const c=$('gl');if(c.width!==c.clientWidth*devicePixelRatio||c.height!==c.clientHeight*devicePixelRatio){c.width=c.clientWidth*devicePixelRatio;c.height=c.clientHeight*devicePixelRatio}
+function drawGL(list){const gl=GL.gl;if(!gl)return;const c=$('gl');const dpr=devicePixelRatio||1,rw=Math.round(c.clientWidth*dpr),rh=Math.round(c.clientHeight*dpr);if(rw&&rh&&(c.width!==rw||c.height!==rh)){c.width=rw;c.height=rh}
  gl.viewport(0,0,c.width,c.height);const fogC=[0.62,0.74,0.84];gl.clearColor(...fogC,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
  const far=cam.dist*8+6000,vp=viewProj(c.width,c.height,1.5,far),eye=camEye(),sun=[0.45,0.8,0.35],fogD=Math.max(1500,cam.dist*5);
  // water
@@ -566,7 +571,7 @@ function heatColor(v){const r=Math.min(1,v);return `rgba(255,${Math.round(220*(1
 function renderList(){if(replayIdx<0||!rec.pos[replayIdx])return units;const fr=rec.pos[replayIdx];const by=new Map(units.map(u=>[u.id,u]));
  return fr.u.map(([id,x,z,h,hp,dead])=>{const u=by.get(id);if(!u)return null;return Object.assign(Object.create(u),{x,z,h,st:Object.assign(Object.create(u.st),{hp,destroyed:!!dead&&u.type==='ship',sinkMs:0}),down:u.type!=='ship'&&!!dead})}).filter(Boolean)}
 function draw(){const list=renderList();drawGL(list);
- if(cv.width!==cv.clientWidth*devicePixelRatio||cv.height!==cv.clientHeight*devicePixelRatio){cv.width=cv.clientWidth*devicePixelRatio;cv.height=cv.clientHeight*devicePixelRatio}
+ const dpr=devicePixelRatio||1,rw=Math.round(cv.clientWidth*dpr),rh=Math.round(cv.clientHeight*dpr);if(rw&&rh&&(cv.width!==rw||cv.height!==rh)){cv.width=rw;cv.height=rh}
  ctx.clearRect(0,0,cv.width,cv.height);if(!GL.gl){ctx.fillStyle='#0b2234';ctx.fillRect(0,0,cv.width,cv.height)}
  {const R=34*devicePixelRatio,cx=cv.width-R-14*devicePixelRatio,cy=R+14*devicePixelRatio;const wd=windDir()*DEG;
   const a=proj([cam.tx,0,cam.tz]),b=proj([cam.tx+Math.cos(wd)*10,0,cam.tz+Math.sin(wd)*10]);ctx.fillStyle='rgba(8,19,31,.75)';ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.fill();
@@ -700,7 +705,7 @@ function reset(kind){seedRng($('seed').value);units=[];balls=[];splashes=[];fx=[
  const ps=parseScript($('script').value);script=ps.out;
  const pick=n=>D.ships.find(s=>s.n===n)?n:D.ships[Math.min(D.ships.length-1,30)].n;
  if(kind==='duel'){units.push(makeShip(pick('Bellona'),0,-90,0,90),makeShip(pick('Essex'),1,90,10,-90));cam.dist=420}
- else if(kind==='fleet'){units.push(makeShip(pick('Bellona'),0,-120,-30,80),makeShip(pick('Essex'),0,-120,40,80),makeShip(pick('Victory'),1,120,-20,-100),makeShip(pick('Surprise'),1,130,50,-100));cam.dist=500}
+ else if(kind==='fleet'){units.push(makeShip(pick('Bellona'),0,-120,-30,80),makeShip(pick('Essex'),0,-120,40,80),makeShip(pick('Victory'),1,120,-20,-100),makeShip(pick('Unity'),1,130,50,-100));cam.dist=500}
  else if(kind==='port'||kind==='pbfleet'){const pb=(D.ports||[])[+$('portSel').value||0];if(pb){
    for(const o of pb.objects){if(o.k==='tower'&&o.spec)units.push(makeTower(o.spec.kind,1,o.x,o.z,-o.r/DEG,{model:o.m,b:o.b,spec:o.spec,s:o.s}));
     else if(o.k==='fort'){const tw=makeTower('cannon',1,o.x,o.z,-o.r/DEG,{model:o.m,b:o.b||[[-200,0,-200],[200,130,200]],hp:PB.strength(false),s:o.s});tw.kind='guild fort';units.push(tw)}
@@ -722,7 +727,7 @@ $('batch').onclick=async()=>{const base=snapshot(),N=Math.max(1,+$('batchN').val
  const keep={units,balls,splashes,t,rec,logLines,PB:{...PB},script,islands,squads,selected,uid};
  for(let i=0;i<N;i++){const sn={...base,seed:base.seed+i};quiet=true;restore(sn);const limit=PB.on?PB.TIME_MAX+60:T;
   while(t<limit){step(0.1);if(PB.on&&PB.over)break;if(!PB.on){const a=[0,1].map(s=>units.some(u=>u.team===s&&!u.st.destroyed&&!u.down));if(!a[0]||!a[1])break}}
-  const hp=[0,1].map(s=>units.filter(u=>u.team===s&&!u.st.destroyed&&!u.down).reduce((a,u)=>a+u.st.hp,0));const sunk=[0,1].map(s=>units.filter(u=>u.team===s&&u.type==='ship'&&u.st.destroyed).length+(PB.on?PB.kills[1-s]:0));
+  const hp=[0,1].map(s=>units.filter(u=>u.team===s&&!u.st.destroyed&&!u.down).reduce((a,u)=>a+u.st.hp,0));const sunk=[0,1].map(s=>PB.on?PB.kills[1-s]:units.filter(u=>u.team===s&&u.type==='ship'&&u.st.destroyed).length);
   let w;if(PB.on)w=/Attackers capture/.test(PB.over||'')?'blue':'red';else{const a=[0,1].map(s=>units.some(u=>u.team===s&&!u.st.destroyed&&!u.down));w=a[0]&&!a[1]?'blue':a[1]&&!a[0]?'red':hp[0]>hp[1]*1.1?'blue (on HP)':hp[1]>hp[0]*1.1?'red (on HP)':'draw'}
   res.push({w,t,hp,sunk,towers:PB.on?PB.towers.filter(x=>x.down).length:0});$('batchMsg').textContent=`run ${i+1}/${N}…`;await new Promise(r=>setTimeout(r,0))}
  quiet=false;Object.assign(PB,keep.PB);({units,balls,splashes,t,rec,logLines,script,islands,squads,selected,uid}=keep);running=wasRun;

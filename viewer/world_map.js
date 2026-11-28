@@ -5,13 +5,13 @@
 'use strict';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const LAYERS=[['ports','Ports',true],['labels','Port names',true],['pb','Port-battle sites',true],['towers','Towers',false],['forts','Imperial forts',true],
- ['villages','Trading posts & lighthouses',false],['mines','Resource nodes',false],['altars','Altars',false],['routes','Trade routes',true],['shallows','Shallow waters',false]];
+ ['villages','Trading posts & lighthouses',false],['mines','Resource nodes',false],['altars','Altars',false],['pois','Points of interest',false],['routes','Trade routes',true],['shallows','Shallow waters',false]];
 const ROUTE_COL={Main:'#1f5fbf',Supply:'#2e8b57',Coastal:'#d4a017',Central:'#8e44ad',Smuggling:'#222'};
 const PORT_COL={City:'#e8c05a',Bay:'#5aa9e8',NeutralBay:'#7dd87a',PirateBay:'#222'};
 function mount(el,M){if(!M){el.innerHTML='<p class="note">No map data in this build.</p>';return}
  const rel=el.dataset.root||'',A=M.aspect,VH=1000/A;
  const types=[...new Set(M.routes.map(r=>r.type))].sort((a,b)=>Object.keys(ROUTE_COL).indexOf(a)-Object.keys(ROUTE_COL).indexOf(b));
- const layers=LAYERS.filter(l=>l[0]!=='shallows'||M.shallows);
+ const layers=LAYERS.filter(l=>(l[0]!=='shallows'||M.shallows)&&(l[0]!=='pois'||(M.pois&&M.pois.length)));
  el.innerHTML=`<div class="wm">
   <div class="wm-bar"><input type="search" class="wm-find" placeholder="Find a port…" list="wm-ports"><datalist id="wm-ports">${M.ports.map(p=>`<option value="${esc(p.n)}">`).join('')}</datalist>
    <details class="wm-layers"><summary>Layers</summary>${layers.map(([k,l,on])=>`<label><input type="checkbox" data-layer="${k}"${on?' checked':''}> ${l}</label>`).join('')}</details>
@@ -28,16 +28,17 @@ function mount(el,M){if(!M){el.innerHTML='<p class="note">No map data in this bu
  for(const p of M.ports)add('ports',p,'wm-port',`<b>${esc(p.n)}</b><span>${esc(p.info||p.type)}</span>${p.url?`<a href="${rel}${p.url}">Port page</a>`:''}`,p.n,p.n);
  for(const s of M.pb)add('pb',s,'wm-pb',`<b>Port battle: ${esc(s.n)}</b><span>${s.towers} towers · guild fort</span><a href="${rel}tools/battle-simulator.html?preset=pbfleet&site=${s.id}">Simulate the port battle</a><a href="${rel}tools/battle-simulator.html?preset=port&site=${s.id}">Towers only</a>`,'',`Port battle: ${s.n}`);
  for(const t of M.towers)add('towers',t,'wm-tower',`<b>${esc(t.n)}</b><a href="${rel}tools/defenses.html">Damage and range</a>`,'',t.n);
- for(const f of M.forts)add('forts',f,'wm-fort',`<b>${f.n||'Imperial fort'}</b><br><a href="guide/imperial-forts.html">Safest angles</a>`,'',f.n||'Imperial fort');
+ for(const f of M.forts)add('forts',f,'wm-fort',`<b>${f.n||'Imperial fort'}</b><br><a href="${rel}guide/imperial-forts.html">Safest angles</a>`,'',f.n||'Imperial fort');
  for(const v of M.villages)add('villages',v,'wm-village',`<b>${esc(v.n)}</b>`,'',v.n);
- for(const m of M.mines)add('mines',m,'wm-mine',`<b>${esc(m.n)}</b>`,'',m.n);
- for(const a of M.altars)add('altars',a,'wm-altar',`<b>Altar</b>`,'','Altar');
+ for(const m of (M.mines||[]))add('mines',m,'wm-mine',`<b>${esc(m.n)}</b><a href="${rel}guide/island-factories.html">Production &amp; upgrades</a>`,'',m.n);
+ for(const a of (M.altars||[]))add('altars',a,'wm-altar',`<b>Altar</b><a href="${rel}guide/altars.html">Altar rewards</a>`,'','Altar');
+ for(const o of (M.pois||[]))add('pois',o,'wm-poi',`<b>${esc(o.n)}</b><span>${esc(o.cat)}${o.r?' · '+esc(o.r):''}</span><a href="${rel}guide/points-of-interest.html#poi-${o.id}">Logbook entry</a>`,'',o.n);
  for(const it of items){const d=document.createElement('button');d.type='button';d.className='wm-pin '+it.cls;d.title=it.title;d.setAttribute('aria-label',it.title);
   if(it.cls==='wm-port')d.style.background=PORT_COL[it.p.type]||'#e8c05a';if(it.label){const s=document.createElement('span');s.textContent=it.label;d.appendChild(s)}
   d.addEventListener('click',e=>{e.stopPropagation();show(it)});it.el=d;pins.appendChild(d)}
  let W=0,H=0,s=1,x=0,y=0,sel=-1;const on=new Set(layers.filter(l=>l[2]).map(l=>l[0])),rt=new Set(types);
  function fit(){W=view.clientWidth;H=W/A;view.style.height=Math.min(H,window.innerHeight*0.78)+'px';world.style.width=W+'px';world.style.height=H+'px'}
- function clamp(){const vh=view.clientHeight;s=Math.max(1,Math.min(14,s));x=Math.min(0,Math.max(W-W*s,x));y=Math.min(0,Math.max(vh-H*s,y))}
+ function clamp(){const vh=view.clientHeight,px=Math.round(Math.max(40,W*0.07*s)),py=Math.round(Math.max(40,H*0.07*s));s=Math.max(1,Math.min(14,s));x=Math.min(px,Math.max(W-W*s-px,x));y=Math.min(py,Math.max(vh-H*s-py,y))}
  function draw(){clamp();world.style.transform=`translate(${x}px,${y}px) scale(${s})`;svg.style.display=on.has('routes')?'':'none';
   svg.style.setProperty('--sw',(2.4/s).toFixed(3)+'px');svg.style.setProperty('--sws',(4.5/s).toFixed(3)+'px');svg.style.setProperty('--hw',(14/s).toFixed(3)+'px');
   svg.querySelectorAll('g').forEach(g=>{g.style.display=rt.has(g.dataset.type)?'':'none';g.classList.toggle('sel',+g.dataset.i===sel)});
@@ -75,6 +76,7 @@ function mount(el,M){if(!M){el.innerHTML='<p class="note">No map data in this bu
  window.addEventListener('resize',()=>{fit();draw()});fit();draw();
  const q=new URLSearchParams(location.search);
  if(q.get('port')){const f=el.querySelector('.wm-find');f.value=q.get('port');f.dispatchEvent(new Event('change'))}
+ else if(q.get('poi')!=null){const p=items.find(it=>it.layer==='pois'&&String(it.p.id)===q.get('poi'));if(p){on.add('pois');const cb=el.querySelector('[data-layer="pois"]');if(cb)cb.checked=true;centre(p.u,p.v,4);show(p)}}
  else if(q.get('route')!=null){const i=M.routes.findIndex(r=>String(r.id)===q.get('route'));if(i>=0){const r=M.routes[i],us=r.pts.map(p=>p[0]),vs=r.pts.map(p=>p[1]);
   const span=Math.max(Math.max(...us)-Math.min(...us),(Math.max(...vs)-Math.min(...vs))/A);centre((Math.max(...us)+Math.min(...us))/2,(Math.max(...vs)+Math.min(...vs))/2,Math.max(1,Math.min(5,0.45/Math.max(span,0.01))));showRoute(i)}}}
 window.WorldMap={mount};

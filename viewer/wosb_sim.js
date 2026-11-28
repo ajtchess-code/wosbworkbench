@@ -5,7 +5,7 @@
   const E = 2.71828182846, SQ3 = 1.73205080757;
   function i32(v) { return Number(BigInt.asIntN(32, typeof v === "bigint" ? v : BigInt(Math.trunc(v)))); }
   function fmod(a, b) { return a % b; }                      // JS % keeps the dividend's sign, like C#
-  function hash01(h) { h = Math.trunc(h); const sq = i32(BigInt(h) * BigInt(h)); const inner = fmod(fmod(h * 24.232 + sq, E), SQ3); return fmod(h * inner, 1); }
+  function hash01(h) { h = Math.trunc(h); const sq = i32(BigInt(h) * BigInt(h)); const inner = fmod(fmod(h * 24.232 + sq, E), SQ3); const r = fmod(h * inner, 1); return r < 0 ? r + 1 : r; }
   const SPREAD = Array.from({ length: 128 }, (_, i) => { const r = hash01(516515 + i); return [-0.1 + 0.2 * r, -0.125 + 0.25 * r]; });
 
   // ---- ballistics (Functions.GetData / GetBallHeight / GetCannonBallSpeedMultiplier)
@@ -119,8 +119,9 @@
   }
 
   // ---- fire
+  const roundEven = x => { const f = Math.floor(x), d = x - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 ? f + 1 : f); };
   const fire = {
-    canStart(micro, hp, max) { const need = 1 + Math.round(max / 1000); if (micro < need) return [false, 'needs ' + need + ' micro-fires']; if (hp > max * 0.95 || hp < max * 0.05) return [false, 'HP must be 5–95%']; return [true, 'can ignite']; },
+    canStart(micro, hp, max) { const need = 1 + roundEven(max / 1000); if (micro < need) return [false, 'needs ' + need + ' micro-fires']; if (hp > max * 0.95 || hp < max * 0.05) return [false, 'HP must be 5–95%']; return [true, 'can ignite']; },
     flare(sec, type, mend = 0) { const a = sec * 1000; if (!a) return 0; if (type === 2) { const x = a / 12000; return x * (1 - x) * 2.4; } if (type === 0) return Math.min(1, a / 4000); return Math.min(Math.max(0.01, 1 - mend), Math.pow(a / 12000, 1.7) * 0.7 + (a < 12000 ? 0 : (a - 12000) / 2000)); },
     areaExtend(r) { return Math.min(14.5, r + 1.3 * Math.pow((14.5 - r) / 14.5, 1.4)); }
   };

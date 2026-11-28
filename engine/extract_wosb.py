@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path,PurePosixPath
 import pyzipper
 from client_metadata import Metadata,StaticVM,Unknown,U,plain
-from xnb_images import texture
+from xnb_images import texture,spritefont_atlas
 
 KNOWN_COMMON='3fbe9d5a8199be8e95c449d4f4a981221c823cec70381c709d57c165888fca82'
 
@@ -65,7 +65,11 @@ class Extractor:
         self.tables[name]=rows;write_csv(self.out/'Spreadsheets'/(name+'.csv'),rows,['Stage','Source','Detail'] if name=='Extraction_Issues' else None)
     def add_image(self,b,source,rel,kind='texture'):
         try:
-            im,info=texture(b)
+            try:
+                im,info=texture(b)
+            except Exception:
+                im,info=spritefont_atlas(b)
+                kind='font_atlas'
             rel=Path('Images')/rel.with_suffix('.png');dest=self.out/rel;dest.parent.mkdir(parents=True,exist_ok=True)
             if dest.exists():raise ValueError('Output name collision: '+str(rel))
             im.save(dest)

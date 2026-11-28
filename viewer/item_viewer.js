@@ -4,9 +4,13 @@
 (function(){
 'use strict';
 const VS='attribute vec3 p;attribute vec3 n;attribute vec2 uv;uniform mat4 vp;varying vec3 vn;varying vec2 vuv;varying vec3 wp;void main(){vn=n;vuv=uv;wp=p;gl_Position=vp*vec4(p,1.0);}';
-// ground (terrain) is blended from sand, grass and rock by height and slope, like the game's terrain shader
-const FS='precision mediump float;varying vec3 vn;varying vec2 vuv;varying vec3 wp;uniform sampler2D tex,t1,t2;uniform float useTex,terr,sandH;uniform vec3 L,base;void main(){vec3 n=normalize(vn);vec4 c;'+
- 'if(terr>0.5){vec2 w=wp.xz*0.16;vec4 sa=texture2D(tex,w),gr=texture2D(t1,w)*2.3,ro=texture2D(t2,w*0.6)*1.5;c=mix(mix(sa,gr,smoothstep(sandH,sandH+1.6,wp.y)),ro,smoothstep(0.82,0.55,n.y));c.a=1.0;}'+
+// ground (terrain) is blended from sand, grass and rock using exact CommonWorldShader.xnb Env_00_ps rules:
+// wavy shoreline sand blend and smoothstep(0.294, 0.803, n.y) cliff rock slope transition
+const FS='precision mediump float;varying vec3 vn;varying vec2 vuv;varying vec3 wp;uniform sampler2D tex,t1,t2;uniform float useTex,terr,sandH;uniform vec3 L,base;void main(){vec3 n=normalize(gl_FrontFacing?vn:-vn);vec4 c;'+
+ 'if(terr>0.5){vec2 w=wp.xz*0.16;vec4 sa=texture2D(tex,w),gr=texture2D(t1,w)*2.1,ro=texture2D(t2,w*0.6)*1.45;'+
+ 'float wave=0.2*cos(wp.x*0.4)+0.2*sin((wp.x+wp.z)*0.4);float sh=sandH+0.7-pow(1.0-clamp(n.y,0.0,1.0),2.0);'+
+ 'vec4 sg=mix(sa,gr,smoothstep(sh-0.6,sh+1.1,wp.y+wave));'+
+ 'float rock=smoothstep(0.294,0.803,n.y);c=mix(ro,sg,rock);c.a=1.0;}'+
  'else c=useTex>0.5?texture2D(tex,vuv):vec4(base,1.0);'+
  'if(c.a<0.3)discard;float k=max(dot(n,L),0.0),f=max(dot(n,normalize(vec3(-0.6,0.3,-0.5))),0.0),h=0.5+0.5*n.y;'+
  'gl_FragColor=vec4(c.rgb*(0.30+0.18*h+0.62*k+0.22*f),1.0);}';
@@ -64,8 +68,8 @@ function start(el,cv,msg,name){
  const parts=pick.map(g=>{const q=b64(g.p,Int16Array),pos=new Float32Array(q.length);for(let i=0;i<q.length;i++){const v=(q[i]+32767)*m.scale[i%3]+m.min[i%3];pos[i]=v;const a=i%3;if(v<lo[a])lo[a]=v;if(v>hi[a])hi[a]=v}
   const nr=b64(g.nr,Int8Array),nor=new Float32Array(nr.length);let sy=0;for(let i=1;i<nr.length;i+=3)sy+=nr[i];const fl=g.terrain&&sy<0?-1:1;for(let i=0;i<nr.length;i++)nor[i]=fl*nr[i]/127;   // ground meshes can come with inward normals
   let uv;if(g.uq){const u=b64(g.uq,Int16Array);uv=new Float32Array(u.length);for(let i=0;i<u.length;i++)uv[i]=(u[i]+32767)*g.usc[i%2]+g.umin[i%2]}else uv=new Float32Array(q.length/3*2);
-  const idx=b64(g.i,g.i32?Uint32Array:Uint16Array);
-  const part={mesh:ms(g).replace(/_part\d+$/,''),bp:mk(pos),bn:mk(nor),bu:mk(uv),bi:mk(idx,gl.ELEMENT_ARRAY_BUFFER),n:idx.length,i32:!!g.i32&&!!ext,t:null,terr:null};
+  const use32=!!g.i32&&!!ext;const rawIdx=b64(g.i,g.i32?Uint32Array:Uint16Array);const idx=use32?rawIdx:new Uint16Array(rawIdx);
+  const part={mesh:ms(g).replace(/_part\d+$/,''),bp:mk(pos),bn:mk(nor),bu:mk(uv),bi:mk(idx,gl.ELEMENT_ARRAY_BUFFER),n:idx.length,i32:use32,t:null,terr:null};
   if(g.terrain&&g.terrain.length){part.terr=[null,null,null];g.terrain.slice(0,3).forEach((tn,j)=>texture(tn,im=>{part.terr[j]=upload(im,false);draw()}))}
   else{const key=g.tex||g.mat;texture(key,im=>{part.t=upload(im,String(key).includes('@'));draw()})}
   return part});
@@ -76,7 +80,7 @@ function start(el,cv,msg,name){
  const U=n=>gl.getUniformLocation(pr,n),A=n=>gl.getAttribLocation(pr,n);
  function draw(){if(!raf)raf=requestAnimationFrame(frame)}
  el.ivRedraw=draw;
- function frame(){raf=0;const w=cv.clientWidth,h=cv.clientHeight,d=window.devicePixelRatio||1;if(cv.width!==Math.round(w*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+ function frame(){raf=0;const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;const d=window.devicePixelRatio||1,rw=Math.round(w*d),rh=Math.round(h*d);if(cv.width!==rw||cv.height!==rh){cv.width=rw;cv.height=rh}
   gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0.93,0.95,0.97,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
   const eye=[c[0]+Math.cos(pitch)*Math.cos(yaw)*dist,c[1]+Math.sin(pitch)*dist,c[2]+Math.cos(pitch)*Math.sin(yaw)*dist];
   gl.uniformMatrix4fv(U('vp'),false,new Float32Array(mul(persp(0.7,w/h,r*0.01,r*20),look(eye,c))));gl.uniform3fv(U('L'),nrm([0.5,0.8,0.6]));
@@ -92,11 +96,13 @@ function start(el,cv,msg,name){
  let drag=null,pinch=0;const pts=new Map(),zmin=r*(isle?0.12:0.5),zmax=r*(isle?3:8);
  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);drag=[e.clientX,e.clientY]});
  cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,[e.clientX,e.clientY]);
-  if(pts.size===2){const [a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)dist=Math.max(zmin,Math.min(zmax,dist*pinch/d));pinch=d;draw();return}
+  if(pts.size===2){const [a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch&&d>1)dist=Math.max(zmin,Math.min(zmax,dist*pinch/d));pinch=d;draw();return}
   if(!drag)return;yaw+=(e.clientX-drag[0])*0.01;pitch=Math.max(isle?0.08:-1.4,Math.min(1.4,pitch+(e.clientY-drag[1])*0.01));drag=[e.clientX,e.clientY];draw()});
  const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=0;if(!pts.size)drag=null};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
  cv.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(zmin,Math.min(zmax,dist*(e.deltaY>0?1.12:0.89)));draw()},{passive:false});
- new ResizeObserver(draw).observe(cv);draw();
+ const ro=new ResizeObserver(draw);ro.observe(cv);
+ el._ivDispose=()=>{ro.disconnect();const lc=gl.getExtension('WEBGL_lose_context');if(lc)lc.loseContext()};
+ draw();
 }
 window.ItemViewer={mount,mountAll(){document.querySelectorAll('.iv[data-model]').forEach(mount)}};
 if(document.readyState!=='loading')window.ItemViewer.mountAll();else document.addEventListener('DOMContentLoaded',()=>window.ItemViewer.mountAll());

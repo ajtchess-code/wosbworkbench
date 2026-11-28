@@ -67,7 +67,7 @@ function mount(el){const D=window.HIT_DATA;if(!D||!D.towers){el.innerHTML='<p cl
   el.querySelector('.df-duel').innerHTML=`<tr><th></th><th>Tower → ${esc(ship.n)}</th><th>${esc(ship.n)} → tower</th></tr>
    <tr><td>Per hit</td><td>${perHit.toFixed(1)}${tw.dmg==null?' (est.)':''}</td><td>${yHit.toFixed(1)} per ball (est.)</td></tr>
    <tr><td>Per minute</td><td>${tdpm.toFixed(0)} per weapon</td><td>${ydpm.toFixed(0)} (${ports} guns)</td></tr>
-   <tr><td>To finish</td><td>${ship.hp?(ship.hp/tdpm).toFixed(1)+' min, one weapon':''}</td><td>${(thp/(ydpm*st.ships)).toFixed(1)} min with ${st.ships} ships (tower ${thp.toLocaleString()} HP, 10 v 10, port level ${st.level})</td></tr>`;
+   <tr><td>To finish</td><td>${ship.hp&&tdpm>0?(ship.hp/tdpm).toFixed(1)+' min, one weapon':'—'}</td><td>${ydpm>0?(thp/(ydpm*Math.max(1,+st.ships||1))).toFixed(1)+' min':'—'} with ${Math.max(1,+st.ships||1)} ships (tower ${thp.toLocaleString()} HP, 10 v 10, port level ${st.level})</td></tr>`;
   const teams=Object.keys(pb.team).map(Number).sort((a,b)=>a-b);
   el.querySelector('.df-str').innerHTML='<tr><th>Rank</th>'+teams.map(t=>`<th>${t} v ${t}</th>`).join('')+'</tr>'+[1,2,3,4,5,6].map(r=>`<tr><td>${r===6?'6–7':r}</td>`+teams.map(t=>`<td>${strength(pb,r,t,st.level,true).toLocaleString()} / ${strength(pb,r,t,st.level,false).toLocaleString()}</td>`).join('')+'</tr>').join('');
   const ml=[...mortars.map(m=>({n:m.n,min:m.min,max:m.max,splash:m.splash})),...D.towers.filter(t=>t.kind==='mortar').map(t=>({n:t.n,min:t.dead,max:t.range,splash:15,tower:true}))];

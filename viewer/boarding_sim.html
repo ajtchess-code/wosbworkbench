@@ -63,7 +63,7 @@ function buildSide(s,name,jitter=0){const ship=s.ship(),fx=effects(s);const type
  s.el.querySelectorAll('[data-u]').forEach(i=>{const n=+i.value;if(!n)return;const u=UNIT_TYPES[+i.dataset.u];const k=String(+i.dataset.u);
   const dmgMul=1+(/musketeer/.test(u.id)?(fx.PImproveSomeCrewDamage||0):0);types[k]={damage:u.dmg*dmgMul,health:u.hp};crew[k]=n});
  const g=S.makeGroups(crew,types,ship.places);if(jitter)g.groups.forEach(x=>x.timer=3*(1+0.1*(Math.random()-0.5)));
- const hpf=Math.max(0.05,(+s.q('hp').value||100)/100);
+ const hpRaw=s.q('hp').value;const hpf=Math.max(0.05,(hpRaw===''||isNaN(+hpRaw)?100:+hpRaw)/100);
  const protect=new Set();if(fx.BBoardingStartsMusketeersDefence){const mus=UNIT_TYPES.findIndex(u=>/musketeer/.test(u.id));let left=fx.BBoardingStartsMusketeersDefence*1;for(const gr of g.groups)if(left>0&&gr.units[String(mus)]){protect.add(gr.i);left--}}
  return {name,groups:g.groups,size:g.size,protect,noTarget:!!fx.BBoardingStartsWithNoTarget,weightBonus:fx.PMoreWeightAtBoarding||0,fx,hpf,ship}}
 function canBoard(a,b){const why=[];const dist=+document.getElementById('dist').value,ang=+document.getElementById('ang').value,mov=document.getElementById('moving').checked;
@@ -74,7 +74,7 @@ function canBoard(a,b){const why=[];const dist=+document.getElementById('dist').
  return why}
 function draw(res,a,b){const c=document.getElementById('chart'),x=c.getContext('2d');c.width=c.clientWidth*devicePixelRatio;c.height=c.clientHeight*devicePixelRatio;
  const W=c.width,H=c.height,pad=30*devicePixelRatio;x.clearRect(0,0,W,H);const max=Math.max(res.log[0]?.a||1,res.log[0]?.b||1,...res.log.map(l=>Math.max(l.a,l.b)));
- const dur=+document.getElementById('dur').value;x.strokeStyle='#24405a';x.strokeRect(pad,8,W-pad-8,H-pad-8);x.fillStyle='#8aa3ba';x.font=`${10*devicePixelRatio}px Segoe UI`;
+ const dur=Math.max(1,+document.getElementById('dur').value||30);x.strokeStyle='#24405a';x.strokeRect(pad,8,W-pad-8,H-pad-8);x.fillStyle='#8aa3ba';x.font=`${10*devicePixelRatio}px Segoe UI`;
  for(let s=0;s<=dur;s+=5)x.fillText(s+'s',pad+(W-pad-8)*s/dur-6,H-8);
  for(const [k,col] of [['a','#59b7ff'],['b','#ff7a59']]){x.strokeStyle=col;x.lineWidth=2*devicePixelRatio;x.beginPath();
   res.log.forEach((l,i)=>{const px=pad+(W-pad-8)*l.t/dur,py=8+(H-pad-16)*(1-l[k]/max);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}

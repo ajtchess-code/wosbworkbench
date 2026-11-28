@@ -17,7 +17,7 @@ function model(box){const cx=(box.min[0]+box.max[0])/2,cz=(box.min[2]+box.max[2]
  const entry=(dx,dz)=>{const t=Math.min(dx?hl/Math.abs(dx):1e9,dz?hw/Math.abs(dz):1e9);return [cx-dx*t,cz-dz*t]};
  return {cx,cz,hl,hw,idx,zone,normal,entry,box}}
 function damageAt(M,x,z,dx,dz,p){const [nx,nz,f]=M.normal(x,z);const zn=M.zone(f);const c=Math.min(1,Math.max(1e-3,-(dx*nx+dz*nz)));const ang=Math.acos(c)*180/Math.PI;
- const arm=(p.armor+p.armorBonus)*(zn==='stern'?p.sternMul:zn==='bow'?p.bowMul:1);const eff=arm/Math.max(0.05,Math.cos(Math.min(85,ang)*Math.PI/180));
+ const arm=Math.max(0,p.armor+p.armorBonus)*(zn==='stern'?p.sternMul:zn==='bow'?p.bowMul:1);const eff=arm/Math.max(0.05,Math.cos(Math.min(85,ang)*Math.PI/180));
  const base=Math.max(p.minDmg,p.pen-p.armorWeight*eff);return {dmg:Math.max(0,base*p.df*p.scale),ang,zone:zn,eff}}
 function fromBearing(M,b,p){const dx=-Math.cos(b*Math.PI/180),dz=-Math.sin(b*Math.PI/180);const [ex,ez]=M.entry(dx,dz);return damageAt(M,ex,ez,dx,dz,p)}
 
@@ -98,7 +98,7 @@ function mount(el,opts){const D=window.HIT_DATA;if(!D||!D.ships.length){el.inner
   el.querySelector('.ha-table').innerHTML='<tr><th>Firing from</th><th>Hits</th><th>Angle</th><th>Damage</th></tr>'+rows.map(([b,t])=>{const d=fromBearing(M,b,p);
    return `<tr><td>${t}</td><td style="color:${ZC[d.zone]};font-weight:600">${d.zone}</td><td>${d.ang.toFixed(0)}°</td><td><b>${d.dmg.toFixed(1)}</b></td></tr>`}).join('');
   const dead=r.ring.filter(([b,d])=>d.dmg<=0.05).map(([b])=>b);const deadTxt=dead.length?`Dead zone (no damage): ${dead.length*2}° of the circle, mostly ${dead.some(b=>b<90||b>270)?'off the bow quarters':'astern'}.`:'Every direction does some damage with this gun.';
-  const arm=(s.armor||0)+p.armorBonus,lim=glance(p,arm);
+  const arm=Math.max(0,(s.armor||0)+p.armorBonus),lim=glance(p,arm);
   el.querySelector('.ha-cards').innerHTML=`<p>${p.pen>arm*p.armorWeight?`Side hits more than <b>${lim.toFixed(0)}°</b> off square do nothing (glancing).`:`This gun can't get through the side at any angle; aim for the stern.`} ${deadTxt}</p>`;
   // every ammo
   const cn=D.cannons.find(c=>c.n===sel.cannon)||guns[0];const am=shots.map(a=>{const pp=params(D,{...sel,ammo:a.n});return {a,side:fromBearing(M,90,pp).dmg,bow:fromBearing(M,0,pp).dmg,stern:fromBearing(M,180,pp).dmg,lim:glance(pp,arm)}});
@@ -114,7 +114,7 @@ function mount(el,opts){const D=window.HIT_DATA;if(!D||!D.ships.length){el.inner
   const mc=el.querySelector('.ha-splash');if(mc){const m=mortars.find(x=>x.n===sel.mortar)||mortars[0];splashView(mc,M,m);
    const base=c=>Math.max(0,(c.pen||0)-arm*p.armorWeight)*p.scale;const corner=Math.hypot(M.hl,M.hw);
    el.querySelector('.ha-mortars').innerHTML='<tr><th>Mortar</th><th>Range</th><th>Reload</th><th>Splash</th><th>Centre hit</th><th>At bow/stern tip</th><th>Per minute</th></tr>'+
-    mortars.map(c=>{const b=base(c);return `<tr${c.n===sel.mortar?' class="ha-cur"':''}><td>${esc(c.n)}</td><td>${c.min}–${c.max}</td><td>${c.reload} s</td><td>${c.splash}</td><td><b>${b.toFixed(0)}</b></td><td>${(b*mortarF(M.hl*WS,c.splash)).toFixed(0)}</td><td>${(b*60/c.reload).toFixed(0)}</td></tr>`}).join('')}
+    mortars.map(c=>{const b=base(c),rl=c.reload||1;return `<tr${c.n===sel.mortar?' class="ha-cur"':''}><td>${esc(c.n)}</td><td>${c.min}–${c.max}</td><td>${c.reload} s</td><td>${c.splash}</td><td><b>${b.toFixed(0)}</b></td><td>${(b*mortarF(M.hl*WS,c.splash||10)).toFixed(0)}</td><td>${(b*60/rl).toFixed(0)}</td></tr>`}).join('')}
   el.querySelector('.ha-src').textContent=(s.box?'Hull box rebuilt from the game model; ':'No rebuilt hull box for this ship, so typical proportions are used; ')+'zones from the client\'s hull-direction table. '+
    (D.calib&&D.calib.calibrated?`Damage calibrated from ${D.calib.samples} measured hits.`:'Damage is an estimate: penetration − armor ÷ cos(angle), stern armor ×0.5, bow ×1.3; mortar = penetration − armor with the splash fall-off (the server decides exact numbers).')}
  for(const k of Object.keys(sel)){const e=q(k);if(e)e.addEventListener(e.tagName==='INPUT'?'input':'change',()=>{sel[k]=e.type==='number'?+e.value:e.value;render()})}

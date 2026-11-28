@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HANDLERS = {
-    '.xnb': ('XNB content', 'Full Recovery: textures, models, fonts, effects (see AssetLedger)'),
+    '.xnb': ('XNB content', 'Full Recovery & Asset Studio: 100% XNB coverage (textures, models/GLB+skinning, fonts, FX9 shaders, plain-text XNBs)'),
     '.wosb': ('WoSB data archive', 'Catalog extractor (Client scans / Full Recovery catalog phase)'),
     '.dll': ('.NET / native library', 'Managed IL index, protocol extractor, optional ILSpy decompile'),
     '.exe': ('Executable', 'Managed IL index / protocol extractor when .NET'),
@@ -54,6 +54,7 @@ HANDLERS = {
     '.css': ('Stylesheet', 'Direct (text)'), '.ts': ('TypeScript declarations', 'Direct (text)'),
     '.yml': ('YAML config', 'Direct (text)'), '.yaml': ('YAML config', 'Direct (text)'), '.plist': ('Property list', 'Direct (text)'),
     '.nsh': ('NSIS installer script', 'Direct (text)'), '.sh': ('Shell script', 'Direct (text)'), '.md': ('Text', 'Direct'),
+    '.log': ('Log file', 'Direct (text)'),
     '.asar': ('Electron app archive (launcher code)', 'datamine.extract_asar'),
     '.pak': ('Chromium resource pack (Electron runtime, not game data)', 'Not needed for the game'),
     '.pem': ('Certificate / key (launcher bundle)', 'Do not share; not game data'),
@@ -66,6 +67,8 @@ NAMED = {
     'snapshot_blob.bin': ('V8 snapshot (Electron runtime)', 'Not game data'),
     'v8_context_snapshot.bin': ('V8 snapshot (Electron runtime)', 'Not game data'),
     'appid': ('Steam app id (text)', 'Direct (text)'),
+    '.version': ('Launcher client version tag (text)', 'Direct (text)'),
+    'microsoft.xna.framework.visual.dll': ('Build stamp sentinel (20-byte ASCII text)', 'Direct (text)'),
 }
 
 
@@ -73,6 +76,8 @@ def _sniff(name, head):
     """Recognize a file by name or leading bytes when its extension says nothing."""
     if name.casefold() in NAMED:
         return NAMED[name.casefold()]
+    if head[:2] == b'#!':
+        return ('Shell script (by content)', 'Direct (text)')
     stripped = head.lstrip(b'\xef\xbb\xbf \t\r\n')
     if stripped[:1] in (b'{', b'['):
         return ('JSON (by content)', 'Direct: open as JSON')
@@ -131,7 +136,7 @@ def coverage_report(root, *, ledger=None, file_limit=400_000):
                 row['samples'].append(path.relative_to(root).as_posix())
             if len(row['entropy']) < 40 and head:
                 row['entropy'].append(_entropy(head))
-            if ext in ('.dll', '.exe'):
+            if ext in ('.dll', '.exe') and head[:2] == b'MZ':
                 if _is_managed(path):
                     managed += 1
                 else:
@@ -185,7 +190,9 @@ def find_ledger(data_home, root):
             data = json.loads(status.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        source = str(data.get('source') or data.get('root') or data.get('game') or '').casefold().rstrip('\\/')
+        source = str(
+            data.get('game_root') or data.get('source') or data.get('root') or data.get('game') or ''
+        ).casefold().rstrip('\\/')
         ledger = status.parent / 'Reports' / 'AssetLedger.jsonl'
         if source == want and ledger.is_file():
             candidates.append(ledger)

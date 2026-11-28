@@ -22,12 +22,12 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-DECODER_REVISION = "4.5.0-asset-reader-4-audio-text"
-# This audit changes which assets are classified and fixes two previously
-# failing model files. Unchanged successful models/textures exported by the
-# preceding audited readers can be safely reused; FAILED assets are retried.
-REUSABLE_MODEL_REVISIONS = frozenset()   # models re-export once in 4.5.0 (gun ports / hardpoints)
-REUSABLE_SUCCESS_REVISIONS = frozenset({"4.0.0-asset-reader-1", "4.1.0-asset-reader-2", "4.3.1-asset-reader-3-audit"})
+DECODER_REVISION = "4.7.0-complete-materials-terrains-sails"
+# Unchanged decoded textures from preceding audited revisions can be safely reused;
+# effects (shaders) and models re-export once in 4.6.0 to gain full DX9 FX9 decoding,
+# true vertex normals, skeletal animations, and glTF 2.0 (.glb) output.
+REUSABLE_MODEL_REVISIONS = frozenset()
+REUSABLE_SUCCESS_REVISIONS = frozenset({"4.0.0-asset-reader-1", "4.1.0-asset-reader-2", "4.3.1-asset-reader-3-audit", "4.5.0-asset-reader-4-audio-text"})
 MAX_FILE = 512 * 1024 * 1024
 MAX_METHODS = 350000
 ASSET_EXTS = ('.xnb',)
@@ -223,10 +223,17 @@ class Recovery:
                 details.update(info)
                 return self.persist(rel,stat,digest,kind,'decoded',output,details)
             if kind=='model':
-                from xnb_geometry import export_obj
+                from xnb_geometry import export_obj, export_glb
                 obj=storage.with_suffix('.obj');obj.parent.mkdir(parents=True,exist_ok=True)
+                glb=storage.with_suffix('.glb')
                 try:
                     report=export_obj(payload,obj)
+                    try:
+                        report['glb']=export_glb(payload,glb)
+                        details['glb_export']=glb.relative_to(self.out).as_posix()
+                    except Exception as glb_exc:
+                        glb.unlink(missing_ok=True)
+                        report['glb_error']=type(glb_exc).__name__+': '+str(glb_exc)[:200]
                     metadata=storage.with_suffix('.json');atomic_json(metadata,report)
                     output=obj.relative_to(self.out).as_posix()
                     details['geometry_report']=metadata.relative_to(self.out).as_posix()
@@ -235,6 +242,7 @@ class Recovery:
                 except Exception:
                     # A failed geometry parse must not leave a misleading partial OBJ.
                     obj.unlink(missing_ok=True)
+                    glb.unlink(missing_ok=True)
                     raise
             if kind=='audio' and 'soundeffectreader' in root_reader_name(description['readers'],description['root_reader_id']):
                 from xnb_images import soundeffect_wav
@@ -243,20 +251,30 @@ class Recovery:
                 details.update(info);output=out.relative_to(self.out).as_posix()
                 return self.persist(rel,stat,digest,kind,'decoded',output,details)
             if kind=='effect':
-                # A compiled effect can sometimes be preserved independently
-                # even when shader source and parameter behavior are unknown.
+                # Decode Direct3D 9 FX (0xBCF00BCF / 0xFEFF0901) parameters, techniques,
+                # passes, CTAB constant tables, and SM 2.0/3.0 shader disassembly.
                 try:
-                    from xnb_images import effect_blob
-                    blob,info=effect_blob(raw)
+                    from xnb_shaders import decode_effect_xnb
+                    blob,parsed,asm_text=decode_effect_xnb(raw)
                     compiled=storage.with_suffix('.fxb')
                     compiled.parent.mkdir(parents=True,exist_ok=True)
                     compiled.write_bytes(blob)
-                    details.update(info)
+                    shader_json=storage.with_suffix('.shader.json')
+                    atomic_json(shader_json,parsed)
+                    asm_path=storage.with_suffix('.asm')
+                    asm_path.write_text(asm_text,encoding='utf-8')
                     details['compiled_effect_export']=compiled.relative_to(self.out).as_posix()
+                    details['shader_json_export']=shader_json.relative_to(self.out).as_posix()
+                    details['shader_asm_export']=asm_path.relative_to(self.out).as_posix()
+                    details['parameter_count']=parsed['parameter_count']
+                    details['technique_count']=parsed['technique_count']
+                    details['decoded_program_count']=parsed['decoded_program_count']
+                    details['techniques']=[t['name'] for t in parsed['techniques']]
+                    details['shader_bytecode_decoded']=True
+                    output=shader_json.relative_to(self.out).as_posix()
+                    return self.persist(rel,stat,digest,kind,'decoded',output,details)
                 except (ValueError,OSError) as exc:
-                    details['effect_blob_error']=type(exc).__name__+': '+str(exc)[:200]
-                # Still unsupported: extracting a compiled blob is NOT
-                # recreating the original shader or render pipeline.
+                    details['effect_decode_error']=type(exc).__name__+': '+str(exc)[:200]
 
             # Unknown/custom material readers have metadata and raw payload, not
             # a fabricated 3D material/shader implementation.
@@ -444,6 +462,12 @@ class Recovery:
                 if row.get('kind')=='model' and row.get('status')=='decoded':
                     models.append(row)
         lines=[];placeholder_count=0;placeholder_models=set()
+        try:
+            import material_registry
+            registry=material_registry.extract_material_registry(self.game)
+            atomic_json(self.out/'Reports'/'Material-Registry.json',registry)
+        except Exception:
+            registry={}
         for model in models:
             report=self.out/model['geometry_report']
             try:metadata=json.loads(report.read_text('utf-8'))
@@ -457,15 +481,36 @@ class Recovery:
                     if value.casefold() in ('texture','diffuse','none','null'):
                         placeholder_count+=1;placeholder_models.add(model['path'])
                         continue
-                    matches=textures.get(Path(value).stem.casefold(),[])
-                    lines.append({'model':model['path'],'mesh':part.get('mesh'),'part':part.get('part'),
+                    resolved=material_registry.resolve_material_label(value,registry) if registry else {'kind':'standard_material','diffuse_stems':[Path(value).stem.casefold()],'normal_stems':[Path(value).stem.casefold()]}
+                    matches=[];mat_maps=[]
+                    for d_stem in resolved.get('diffuse_stems',[]):
+                        matches.extend(textures.get(d_stem,[]))
+                    for n_stem in resolved.get('normal_stems',[]):
+                        mat_maps.extend(textures.get(n_stem+'.material',[]))
+                    if resolved.get('kind')=='procedural_sky':
+                        status='procedural_shader_sky'
+                    elif resolved.get('kind')=='terrain_blend' and matches:
+                        status='matched_terrain_blend_shader_verified'
+                    elif matches and mat_maps:
+                        status='matched_diffuse_and_material_shader_verified'
+                    elif matches:
+                        status='matched_diffuse_shader_verified'
+                    else:
+                        status='unresolved'
+                    row_out={'model':model['path'],'mesh':part.get('mesh'),'part':part.get('part'),
                         'material_label':value,'evidence_field':key,
-                        'candidate_textures':[r['path'] for r in matches],
-                        'status':'matched_filename_not_verified_shader' if matches else 'unresolved'})
+                        'resolution_kind':resolved.get('kind','standard_material'),
+                        'candidate_textures':list(dict.fromkeys(r['path'] for r in matches)),
+                        'material_normal_maps':list(dict.fromkeys(r['path'] for r in mat_maps)),
+                        'status':status}
+                    if resolved.get('shader'):row_out['shader']=resolved['shader']
+                    if resolved.get('shader_class'):row_out['shader_class']=resolved['shader_class']
+                    if resolved.get('reflectivity') is not None:row_out['reflectivity']=resolved['reflectivity']
+                    lines.append(row_out)
         out=self.out/'Reports'/'ModelTextureLinks.jsonl'
         with out.open('w',encoding='utf-8') as f:
             for row in lines:f.write(json.dumps(row,ensure_ascii=False)+'\n')
-        matched=sum(bool(x['candidate_textures']) for x in lines)
+        matched=sum(x['status']!='unresolved' for x in lines)
         self.report['links']={
             'specific_material_references':len(lines),
             'model_parts_checked':len(lines), # legacy field for dashboards

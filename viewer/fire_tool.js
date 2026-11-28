@@ -6,8 +6,11 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const roundEven=x=>{const f=Math.floor(x),d=x-f;return d>0.5?f+1:d<0.5?f:(f%2?f+1:f)}; // .NET Math.Round
 const need=maxHp=>1+roundEven(maxHp/1000);
 function poissonAtLeast(mean,k){let p=Math.exp(-mean),c=p;for(let i=1;i<k;i++){p*=mean/i;c+=p}return Math.max(0,1-c)}
-function binomAtLeast(n,p,k){if(k>n)return 0;let s=0;for(let i=k;i<=n;i++){let c=1;for(let j=0;j<i;j++)c=c*(n-j)/(j+1);s+=c*Math.pow(p,i)*Math.pow(1-p,n-i)}return Math.min(1,s)}
-function wilson(x,n,z=1.96){if(n<=0)return null;const p=Math.min(1,x/n),d=1+z*z/n,c=(p+z*z/(2*n))/d,h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d;return [p,Math.max(0,c-h),Math.min(1,c+h)]}
+function binomAtLeast(n,p,k){if(k<=0)return 1;if(k>n||p<=0)return 0;if(p>=1)return 1;
+ let lp=n*Math.log(1-p),sum=0;const lr=Math.log(p/(1-p));
+ for(let i=0;i<k;i++){if(lp>-700)sum+=Math.exp(lp);lp+=Math.log(n-i)-Math.log(i+1)+lr}
+ return Math.max(0,Math.min(1,1-sum))}
+function wilson(x,n,z=1.96){if(n<=0||x<0)return null;const p=Math.min(1,Math.max(0,x/n)),d=1+z*z/n,c=(p+z*z/(2*n))/d,h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d;return [p,Math.max(0,c-h),Math.min(1,c+h)]}
 function flare(type,t,D){if(type==='finite'){if(t>12)return 0;const x=t/12;return x*(1-x)*4*0.6}if(type==='infinite')return Math.min(1,t/4);
  return Math.min(Math.max(0.01,1-D),Math.pow(t/12,1.7)*0.7+(t<12?0:(t-12)/2))}
 function curve(cv,fightEvery,speed){const ctx=cv.getContext('2d'),W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);const L=36,B=H-26,T=20,S=(W-L-10)/20;
@@ -15,7 +18,7 @@ function curve(cv,fightEvery,speed){const ctx=cv.getContext('2d'),W=cv.width,H=c
  for(let s=0;s<=20;s+=4)ctx.fillText(s+' s',L+s*S-6,H-8);ctx.setLineDash([3,3]);ctx.strokeStyle='#999';ctx.beginPath();ctx.moveTo(L+12*S,10);ctx.lineTo(L+12*S,B);ctx.stroke();ctx.setLineDash([]);
  const series=[['finite','#f2a33a'],['infinite','#8f1f12'],['mendable','#e0552b'],['fought','#2f7fbf']];
  for(const [k,col] of series){let D=0,last=-1e9;ctx.strokeStyle=col;ctx.lineWidth=2.2;ctx.beginPath();
-  for(let t=0;t<=20;t+=0.05){if(k==='fought'&&fightEvery>0&&t>=2&&t-last>=fightEvery){D=Math.min(1,(D+0.24))*speed;D=Math.min(1,D);last=t}const y=B-flare(k==='fought'?'mendable':k,t,D)*(B-10);t?ctx.lineTo(L+t*S,y):ctx.moveTo(L+t*S,y);D=Math.max(0,D-0.1*0.05)}ctx.stroke()}
+  for(let t=0;t<=20;t+=0.05){if(k==='fought'&&fightEvery>0&&t>=2&&t-last>=fightEvery){D=Math.min(1,D+0.24*speed);last=t}const y=B-flare(k==='fought'?'mendable':k,t,D)*(B-10);t?ctx.lineTo(L+t*S,y):ctx.moveTo(L+t*S,y);D=Math.max(0,D-0.1*0.05)}ctx.stroke()}
  const lab=[['Finite','#f2a33a'],['Infinite','#8f1f12'],['Mendable, left alone','#e0552b'],['Mendable, fought','#2f7fbf']];lab.forEach(([t,c],i)=>{ctx.fillStyle=c;ctx.fillRect(L+8,T+i*15-8,10,10);ctx.fillStyle='#223';ctx.fillText(t,L+22,T+i*15+1)})}
 
 function mount(el){const D=window.HIT_DATA||{ships:[]};const ships=D.ships.filter(s=>s.hp).sort((a,b)=>a.hp-b.hp);const def=(ships.find(s=>s.n==='Bellona')||ships[0]||{n:'',hp:3000});
@@ -35,7 +38,7 @@ function mount(el){const D=window.HIT_DATA||{ships:[]};const ships=D.ships.filte
  <h2>Work out the ignition chance</h2><p class="ha-note">In your own battles, count your hits and the minor fires they start. About 150 hits pins it down to roughly ±5%.</p>
  <div class="ha-controls"><label>Hits <input type="number" value="0" min="0" data-k="th" style="width:80px"></label><label>Minor fires started <input type="number" value="0" min="0" data-k="tf" style="width:80px"></label></div><div class="fire-tally"></div></div>`;
  const st={ship:def.n,hpPct:60,crew:false,plates:false,extra:0,hits:12,rate:4,p:10,every:2,bigcrew:false,th:0,tf:0};const q=k=>el.querySelector(`[data-k="${k}"]`);
- function render(){const s=ships.find(x=>x.n===st.ship)||def;const k=need(s.hp);const bonus=Math.min(0.95,(st.crew?0.25:0)+(st.plates?0.5:0)+(+st.extra||0)/100);const f=1-bonus;
+ function render(){const s=ships.find(x=>x.n===st.ship)||def;const k=need(s.hp);const bonus=Math.min(0.95,(st.crew?0.25:0)+(st.plates?0.5:0)+Math.max(0,+st.extra||0)/100);const f=1-bonus;
   const lo=6*f,hi=10*f,avg=8*f;el.querySelector('.v-hp').textContent=st.hpPct+'%';
   const can=st.hpPct>=5&&st.hpPct<=95,mult=1/(0.5+0.5*st.hpPct/100);
   const card=(a,b)=>`<div><span>${a}</span><b>${b}</b></div>`;

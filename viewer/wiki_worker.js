@@ -56,7 +56,14 @@ async function makeSession(env, user) {
   const body = b64u(enc.encode(JSON.stringify({ ...user, exp: Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 })));
   return `${body}.${await hmac(env.SESSION_SECRET, body)}`;
 }
-function sameOrigin(req, url) { const o = req.headers.get('Origin'); return !o || o === url.origin; }
+function sameOrigin(req, url) {
+  const o = req.headers.get('Origin');
+  if (o) return o === url.origin;
+  const site = req.headers.get('Sec-Fetch-Site');
+  if (site) return site === 'same-origin';
+  const ref = req.headers.get('Referer') || '';
+  try { return new URL(ref).origin === url.origin; } catch (e) { return false; }
+}
 
 let schemaReady = false;
 async function db(env) {
@@ -113,8 +120,10 @@ async function turnstileOk(env, token, ip) {
 }
 
 // ---- shared planner links (crafting calculator and other planners): kept while used, removed after 30 days unused
+const LIMIT_PLANS = 20;
 async function plansTable(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NOT NULL, used TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS plan_rate (ip_hash TEXT NOT NULL, created TEXT NOT NULL)').run();
 }
 async function savePlan(req, env, url) {
   if (!env.DB) return fail('Share links need the site database.', 503);
@@ -124,10 +133,19 @@ async function savePlan(req, env, url) {
   let body; try { body = JSON.parse(text); } catch (e) { return fail('Bad plan.', 400); }
   if (!body || typeof body.plan !== 'object') return fail('Bad plan.', 400);
   await plansTable(env);
-  await env.DB.prepare("DELETE FROM plans WHERE used < datetime('now', '-30 days')").run();
+  const ip = req.headers.get('CF-Connecting-IP') || '';
+  const ipHash = hex(await crypto.subtle.digest('SHA-256', enc.encode(`${ip}|${env.SESSION_SECRET || 'wosb'}`))).slice(0, 32);
+  const cutoff = new Date(Date.now() - 3600e3).toISOString();
+  const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM plan_rate WHERE ip_hash = ? AND created > ?').bind(ipHash, cutoff).first();
+  if ((recent && recent.n) >= LIMIT_PLANS) return fail('Too many share links created recently. Please try again later.', 429);
+  if (Math.random() < 0.05) {
+    await env.DB.prepare("DELETE FROM plans WHERE used < datetime('now', '-30 days')").run();
+    await env.DB.prepare('DELETE FROM plan_rate WHERE created < ?').bind(cutoff).run();
+  }
   const bytes = new Uint8Array(6); crypto.getRandomValues(bytes);
   const id = Array.from(bytes, (x) => 'abcdefghijkmnopqrstuvwxyz23456789'[x % 33]).join('') + Date.now().toString(36).slice(-3);
   await env.DB.prepare("INSERT INTO plans (id, data, created, used) VALUES (?, ?, datetime('now'), datetime('now'))").bind(id, JSON.stringify(body.plan)).run();
+  await env.DB.prepare('INSERT INTO plan_rate (ip_hash, created) VALUES (?, ?)').bind(ipHash, nowIso()).run();
   return json({ id });
 }
 async function getPlan(env, id) {
@@ -157,8 +175,9 @@ async function submit(req, env, url) {
   const recent = await D.prepare("SELECT COUNT(*) AS n FROM reports WHERE (ip_hash = ?1 OR (?2 <> '' AND user_id = ?2)) AND created > ?3")
     .bind(ipHash, s ? s.id : '', new Date(Date.now() - 3600e3).toISOString()).first();
   if ((recent && recent.n) >= (s ? LIMIT_USER : LIMIT_ANON)) return fail('Thanks, we have your earlier reports. Please try again in an hour.', 429);
+  const pageVal = b.page === '(general)' ? '(general)' : safeReturn(clip(b.page, 300));
   await D.prepare('INSERT INTO reports (created, page, page_title, kind, message, contact, user_id, user_name, ip_hash) VALUES (?,?,?,?,?,?,?,?,?)')
-    .bind(nowIso(), clip(b.page, 300), clip(b.title, 200), kind, message, clip(b.contact, 200), s ? s.id : null, s ? s.name : null, ipHash).run();
+    .bind(nowIso(), pageVal, clip(b.title, 200), kind, message, clip(b.contact, 200), s ? s.id : null, s ? s.name : null, ipHash).run();
   return json({ ok: true });
 }
 
@@ -241,16 +260,17 @@ const encodeAttr = (s) => encodeText(s).replace(/"/g, '&quot;');
 const worth = (t) => /\p{L}{2,}/u.test(t) && t.length < 2000;
 async function hashKey(t) { return hex(await crypto.subtle.digest('SHA-1', enc.encode(t))).slice(0, 20); }
 
-/** Split a page into text pieces worth translating. Returns { parts, texts } where texts[i] = { text, shared }. */
+/** Split a page into text pieces worth translating. Returns { parts, items } where items[i] = { i, text|attr, shared }. */
 function tokenize(html) {
   const parts = html.split(/(<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>|<!--[\s\S]*?-->|<[^>]+>)/i);
   const stack = []; let skip = 0, shared = 0;
   const out = [];
   for (let i = 0; i < parts.length; i++) {
     const s = parts[i];
-    if (i % 2 === 1) {                               // a tag
+    if (i % 2 === 1) {                               // a tag, comment, or whole script/style block
+      if (/^<(?:script|style)\b/i.test(s) || s.startsWith('<!--')) continue;
       const m = /^<(\/?)([a-z0-9]+)/i.exec(s); if (!m) continue;
-      const tag = m[2].toLowerCase(), close = m[1] === '/', selfClose = /\/>$/.test(s) || ['br', 'img', 'input', 'meta', 'link', 'hr', 'source', 'wbr'].includes(tag);
+      const tag = m[2].toLowerCase(), close = m[1] === '/', selfClose = /\/>$/.test(s) || ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'].includes(tag);
       if (close) { const top = stack.pop(); if (top) { if (top.skip) skip--; if (top.shared) shared--; } continue; }
       if (selfClose) { if (!skip) out.push({ i, attr: true }); continue; }
       const noTr = SKIP_TAGS.has(tag) || /\btranslate="no"|class="[^"]*\bnotranslate\b/.test(s);
@@ -318,14 +338,15 @@ async function translatePage(html, lang, env, path) {
     } else {
       let tag = parts[it.i]; const reps = [];
       for (const m of tag.matchAll(ATTRS)) { const x = await tr(decode(m[2]).trim()); if (x) reps.push([m[0], m[1] + encodeAttr(x) + m[3]]); }
-      for (const [a, b] of reps) tag = tag.replace(a, b);
+      for (const [a, b] of reps) tag = tag.replace(a, () => b);
       parts[it.i] = tag;
     }
   }
   let out = parts.join('');
   const metaReps = [];
-  for (const m of out.slice(0, out.indexOf('<body')).matchAll(META)) { const x = await tr(decode(m[2]).trim()); if (x) metaReps.push([m[0], m[1] + encodeAttr(x) + m[3]]); }
-  for (const [a, b] of metaReps) out = out.replace(a, b);
+  const bodyIdx = out.indexOf('<body');
+  for (const m of out.slice(0, bodyIdx > 0 ? bodyIdx : 0).matchAll(META)) { const x = await tr(decode(m[2]).trim()); if (x) metaReps.push([m[0], m[1] + encodeAttr(x) + m[3]]); }
+  for (const [a, b] of metaReps) out = out.replace(a, () => b);
   return { html: out, missing: left };
 }
 
@@ -335,7 +356,7 @@ function localise(html, lang, path, origin) {
   // assets live at the root; pages stay inside /<lang>/
   out = out.replace(/((?:src|href)=")((?:\.\.\/)*)(assets\/|pack\/|favicon\.ico|apple-touch-icon\.png|site\.webmanifest|search\.json)/g, '$1/$3');
   out = out.replace(/(<link rel="canonical" href=")[^"]*(")/, `$1${origin}/${lang}${path}$2`).replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${origin}/${lang}${path}$2`);
-  out = out.replace(/<body /, `<body data-lang="${lang}" `);
+  out = out.replace(/<body(?=\s|>)/, `<body data-lang="${lang}"`);
   return out;
 }
 
@@ -353,6 +374,7 @@ async function englishPage(request, env, url, rest) {
 
 async function translated(request, env, url, lang, ctx) {
   const rest = url.pathname.slice(lang.length + 1) || '/';
+  if (rest.startsWith('/pack/')) return await pack(new Request(new URL(rest + url.search, url.origin), request), env, url);
   if (rest !== '/' && !rest.endsWith('/') && PAGE_EXT.test(rest) && !/\.html?$/i.test(rest))
     return env.ASSETS.fetch(new Request(new URL(rest + url.search, url.origin), request));          // css, images, data
   const english = await englishPage(request, env, url, rest);
@@ -360,7 +382,10 @@ async function translated(request, env, url, lang, ctx) {
   const tag = english.headers.get('etag') || '';
   const cacheKey = new Request(`${url.origin}/__tr/${lang}${rest}?v=${encodeURIComponent(tag)}`);
   const cache = typeof caches !== 'undefined' ? caches.default : null;
-  if (cache) { const hit = await cache.match(cacheKey); if (hit) return hit; }
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return request.method === 'HEAD' ? new Response(null, { status: hit.status, headers: hit.headers }) : hit;
+  }
   const path = rest.endsWith('/') ? rest + 'index.html' : (PAGE_EXT.test(rest) ? rest : rest + '.html');
   const source = await english.text();
   // answer straight away with what is already translated (plus a small first batch); the rest is translated after
@@ -370,10 +395,21 @@ async function translated(request, env, url, lang, ctx) {
   if (missing && ctx && ctx.waitUntil) ctx.waitUntil(translatePage(source, lang, { ...env, TRANSLATE_BUDGET: total }, path).catch(() => {}));
   let page = localise(html, lang, rest, url.origin);
   if (missing) page = page.replace(/(<main id="content">)/, `$1<p class="tr-wait" translate="no">${LANGS[lang]}: part of this page is still being translated. Refresh in a minute to see more.</p>`);
-  const res = new Response(request.method === 'HEAD' ? null : page, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-language': lang, 'x-frame-options': 'DENY',
-    'content-security-policy': "frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'cache-control': missing ? 'no-store' : 'public, max-age=600' } });
-  if (cache && !missing) { const put = cache.put(cacheKey, res.clone()); ctx && ctx.waitUntil ? ctx.waitUntil(put) : await put; }
-  return res;
+  const headers = {
+    'content-type': 'text/html; charset=utf-8',
+    'content-language': lang,
+    'x-frame-options': 'DENY',
+    'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    'x-content-type-options': 'nosniff',
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+    'cross-origin-opener-policy': 'same-origin',
+    'cache-control': missing ? 'no-store' : 'public, max-age=600',
+  };
+  const fullRes = new Response(page, { headers });
+  if (cache && !missing) { const put = cache.put(cacheKey, fullRes.clone()); ctx && ctx.waitUntil ? ctx.waitUntil(put) : await put; }
+  return request.method === 'HEAD' ? new Response(null, { status: 200, headers }) : fullRes;
 }
 
 export default {

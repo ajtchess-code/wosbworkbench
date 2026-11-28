@@ -11,10 +11,12 @@
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
 
   function parseLots(text) {
-    // "500@12, 2000@15"  ->  [[500,12],[2000,15]] sorted by price
+    // "1,000@12, 2,000@15"  ->  [[1000,12],[2000,15]] sorted by price
+    // Strip thousands separators BEFORE splitting on commas
+    const cleaned = String(text || '').replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
     const out = [];
-    for (const part of String(text || '').split(/[,;\n]+/)) {
-      const m = part.replace(/[\s_]/g, '').replace(/(\d),(?=\d{3})/g, '$1').match(/^(\d+(?:\.\d+)?)[x×@*](\d+(?:\.\d+)?)$/i);
+    for (const part of cleaned.split(/[,;\n]+/)) {
+      const m = part.replace(/[\s_]/g, '').match(/^(\d+(?:\.\d+)?)[x×@*](\d+(?:\.\d+)?)$/i);
       if (m) out.push([+m[1], +m[2]]);
     }
     return out.sort((a, b) => a[1] - b[1]);
@@ -75,26 +77,33 @@
       const key = k; if (memo.has(key)) return memo.get(key);
       if (depth > 12) return buyUnit(k);
       memo.set(key, buyUnit(k));             // cycle guard
-      const mode = (st.opt[k] || {}).m || 'auto';
+      const o = st.opt[k] || {};
+      const mode = o.m || 'auto';
       const buy = buyUnit(k); let craft = null;
       if (byOut[k] && mode !== 'buy') {
+        const candidates = (o.r != null && byOut[k].includes(+o.r)) ? [+o.r] : byOut[k];
         let best = Infinity;
-        for (const i of byOut[k]) {
-          const r = R[i]; let c = r.g;
-          for (const [ik, q] of r.ins) { const u = unitCost(ik, depth + 1); c += q * (u == null ? 0 : u); }
-          best = Math.min(best, c / r.q);
+        for (const i of candidates) {
+          const r = R[i]; let c = r.g, known = true;
+          for (const [ik, q] of r.ins) { const u = unitCost(ik, depth + 1); if (u == null) { known = false; break; } c += q * u; }
+          if (!known) continue;
+          let eff = c / r.q;
+          if (st.island && /Island/.test(r.c)) eff *= 0.5;
+          best = Math.min(best, eff);
         }
-        craft = best;
+        if (best < Infinity) craft = best;
       }
       const v = mode === 'buy' ? buy : mode === 'craft' || st.raw ? (craft ?? buy) : (buy == null ? craft : craft == null ? buy : Math.min(buy, craft));
       memo.set(key, v); return v;
     }
-    function decide(k) {
+    function decide(k, loopSet) {
+      if (loopSet && loopSet.has(k)) return 'buy';
       const mode = (st.opt[k] || {}).m || 'auto';
       if (!byOut[k] || mode === 'buy') return 'buy';
       if (mode === 'craft' || st.raw) return 'craft';
       const buy = buyUnit(k); if (buy == null) return 'craft';
-      const r = recipeOf(k); let c = r.g; for (const [ik, q] of r.ins) c += q * (unitCost(ik, 1) ?? 0);
+      const r = recipeOf(k); let c = r.g;
+      for (const [ik, q] of r.ins) { const u = unitCost(ik, 1); if (u == null) return 'buy'; c += q * u; }
       return c / r.q < buy ? 'craft' : 'buy';
     }
     // ------------------------------------------------------------------ the plan
@@ -109,6 +118,7 @@
       }
       st.targets.forEach((t) => items[t.k] && visit(t.k));
       order.reverse();                       // every item comes before what it is made from
+      const loopSet = new Set(loops);
       const need = {}, rows = {};
       st.targets.forEach((t) => { if (items[t.k]) need[t.k] = (need[t.k] || 0) + Math.max(0, +t.q || 0); });
       let gold = 0, hours = 0, buyCost = 0, unknown = [];
@@ -116,7 +126,7 @@
       for (const k of order) {
         const want = need[k] || 0; if (!want) continue;
         const have = Math.max(0, +((st.opt[k] || {}).have) || 0), fromStock = Math.min(have, want), net = want - fromStock;
-        const row = rows[k] = { k, want, fromStock, net, how: decide(k), buy: 0, cost: 0, made: 0, left: 0 };
+        const row = rows[k] = { k, want, fromStock, net, how: decide(k, loopSet), buy: 0, cost: 0, made: 0, left: 0 };
         if (!net) continue;
         if (row.how === 'craft') {
           const r = recipeOf(k), batches = Math.ceil(net / r.q);
@@ -233,7 +243,7 @@
       for (const k of P.order) { const r = P.rows[k]; if (r && r.buy) lines.push([items[k].n, fmt(r.buy), isNaN(r.cost) ? '?' : fmt(r.cost)]); }
       const W = 760, H = 150 + 26 * (lines.length + P.steps.length) + 60, c = document.createElement('canvas'); c.width = W; c.height = H;
       const g = c.getContext('2d'); g.fillStyle = '#0f2847'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = 'bold 22px Georgia, serif';
-      g.fillText(st.targets.map((t) => `${t.q}× ${items[t.k].n}`).join(', ').slice(0, 60), 24, 40);
+      g.fillText(st.targets.filter((t) => items[t.k]).map((t) => `${t.q}× ${items[t.k].n}`).join(', ').slice(0, 60), 24, 40);
       g.font = '15px system-ui, sans-serif'; g.fillStyle = '#cfe0f5';
       g.fillText(`Total ${fmt(P.buyCost + P.gold)} gold · ${fmt(P.gold)} recipe gold · ${fmt1(P.hours)} h crafting`, 24, 68);
       let y = 104; g.fillStyle = '#fff'; g.font = 'bold 16px system-ui'; g.fillText('Buy', 24, y); y += 24; g.font = '15px system-ui';

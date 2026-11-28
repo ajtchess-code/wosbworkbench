@@ -3,6 +3,7 @@
 'use strict';
 const app=document.getElementById('admin-app');if(!app)return;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const safePage=p=>typeof p==='string'&&/^\/(?!\/)[^\s\\]*$/.test(p)?p:'';
 const KIND={wrong:'Something is wrong',missing:'Something is missing',suggestion:'Suggestion',other:'Other'};
 const STATUS={open:'Open',resolved:'Resolved',wontfix:"Won't fix",all:'All'};
 let state={status:'open',q:''};
@@ -29,7 +30,7 @@ async function load(){
  if(!d.reports.length){list.innerHTML=`<p class="ad-empty">No ${state.status==='all'?'':STATUS[state.status].toLowerCase()+' '}reports${state.q?' matching “'+esc(state.q)+'”':''}.</p>`;return}
  list.innerHTML=d.reports.map(r=>`<article class="ad-item ad-${esc(r.status)}" data-id="${r.id}">
   <header><span class="ad-kind ad-k-${esc(r.kind)}">${esc(KIND[r.kind]||r.kind)}</span>
-   ${r.page&&r.page!=='(general)'?`<a href="${esc(r.page)}" target="_blank" rel="noopener">${esc(r.page_title||r.page)}</a>`:'<b>Tell us (general)</b>'}
+   ${r.page&&r.page!=='(general)'&&safePage(r.page)?`<a href="${esc(safePage(r.page))}" target="_blank" rel="noopener">${esc(r.page_title||r.page)}</a>`:`<b>${r.page&&r.page!=='(general)'?esc(r.page_title||r.page):'Tell us (general)'}</b>`}
    <time datetime="${esc(r.created)}">${esc(when(r.created))}</time></header>
   <p class="ad-msg">${esc(r.message)}</p>
   <p class="ad-from">From: ${r.user_id?`<a href="https://discord.com/users/${esc(r.user_id)}" target="_blank" rel="noopener">${esc(r.user_name)}</a> (Discord)`:'Anonymous'}${r.contact?` · Contact: <b>${esc(r.contact)}</b>`:''}</p>
