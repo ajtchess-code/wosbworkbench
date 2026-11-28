@@ -301,7 +301,7 @@ async function translateAll(env, lang, strings, budget) {
     const batch = queue.splice(0, Math.min(8, budget - n)); n += batch.length;
     await Promise.all(batch.map(one));
   }
-  return { done, left: queue.length };
+  return { done, left: strings.length - Object.keys(done).length };
 }
 
 async function loadMap(env, key) { if (!env.TRANSLATIONS) return {}; try { return (await env.TRANSLATIONS.get(key, 'json')) || {}; } catch (e) { return {}; } }
@@ -380,7 +380,7 @@ async function translated(request, env, url, lang, ctx) {
   const english = await englishPage(request, env, url, rest);
   if (!english.ok || !(english.headers.get('content-type') || '').includes('text/html')) return english;
   const tag = english.headers.get('etag') || '';
-  const cacheKey = new Request(`${url.origin}/__tr/${lang}${rest}?v=${encodeURIComponent(tag)}`);
+  const cacheKey = new Request(`${url.origin}/__tr_v2/${lang}${rest}?v=${encodeURIComponent(tag)}`);
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   if (cache) {
     const hit = await cache.match(cacheKey);
@@ -391,8 +391,8 @@ async function translated(request, env, url, lang, ctx) {
   // answer straight away with what is already translated (plus a small first batch); the rest is translated after
   // the page has been sent, so a first visit never sits on a blank screen
   const quick = Number(env.TRANSLATE_FIRST || 24), total = Number(env.TRANSLATE_BUDGET || 150);
-  const { html, missing } = await translatePage(source, lang, { ...env, TRANSLATE_BUDGET: quick }, path);
-  if (missing && ctx && ctx.waitUntil) ctx.waitUntil(translatePage(source, lang, { ...env, TRANSLATE_BUDGET: total }, path).catch(() => {}));
+  const { html, missing } = await translatePage(source, lang, { AI: env.AI, TRANSLATIONS: env.TRANSLATIONS, TRANSLATE_BUDGET: quick }, path);
+  if (missing && ctx && ctx.waitUntil) ctx.waitUntil(translatePage(source, lang, { AI: env.AI, TRANSLATIONS: env.TRANSLATIONS, TRANSLATE_BUDGET: total }, path).catch(() => {}));
   let page = localise(html, lang, rest, url.origin);
   if (missing) page = page.replace(/(<main id="content">)/, `$1<p class="tr-wait" translate="no">${LANGS[lang]}: part of this page is still being translated. Refresh in a minute to see more.</p>`);
   const headers = {
