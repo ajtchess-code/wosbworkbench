@@ -69,7 +69,8 @@ def test_icons_copied(tmp_path):
         assert (out / f).is_file(), f
     assert json.loads((out / '_routes.json').read_text())['include'][:2] == ['/pack/*', '/api/*']
     idx = (out / 'index.html').read_text(encoding='utf-8')
-    assert 'gtm.js?id=GTM-TMZFVXTL' in idx and 'adsbygoogle.js?client=ca-pub-6442579332215350' in idx
+    assert 'data-gtm="GTM-TMZFVXTL"' in idx and 'adsbygoogle.js?client=' not in idx
+    assert 'google-adsense-account' in idx and 'data-client=""' in idx
     assert 'adsbygoogle' not in (out / 'admin' / 'index.html').read_text(encoding='utf-8')
     assert 'noindex' in (out / 'admin' / 'index.html').read_text(encoding='utf-8')
     assert '>Captain Skills<' in idx

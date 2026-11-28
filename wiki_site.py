@@ -19,6 +19,7 @@ import re
 import shutil
 
 import site_legal
+import site_reader
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -865,6 +866,8 @@ class SiteBuilder:
             manifest['host'] = site_host.write(self.out, redirects=self.redirects + moved['redirects'], ad_client=HOSTING.get('ad_client') or '',
                                                not_found_html=site_titlecase.apply_html(nf), worker_name=HOSTING.get('worker_name') or 'wosbwiki',
                                                d1_id=HOSTING.get('d1_id') or '', kv_id=HOSTING.get('kv_id') or '')
+        site_reader.finish(self.out, site_url=self.site_url, gtm=HOSTING.get('gtm_id') or '',
+                           client=(HOSTING.get('ad_client') or '') if HOSTING.get('standalone') else '')
         manifest['pages'] = sum(1 for f in self.out.rglob('*.html') if f.relative_to(self.out).parts[0] != 'pack')
         manifest['asset_version'] = _version_assets(self.out)
         (self.out / 'site.json').write_text(json.dumps(manifest, indent=1), encoding='utf-8')
@@ -1632,6 +1635,7 @@ class SiteBuilder:
                 '"Report a problem with this page" button at the bottom of any page. Representing the game\'s makers? ' + site_legal._contact(HOSTING).capitalize() + '.</p>'
                 '<p>See also the <a href="privacy.html">privacy policy</a>, <a href="terms.html">terms of use</a> and <a href="disclaimer.html">copyright disclaimer</a>.</p>')
         self._write('about.html', _page('About', body))
+        self._write('cookies.html', _page('Cookies policy', site_reader.POLICY.split('</h1>', 1)[1]))
         self._write('privacy.html', _page('Privacy policy', site_legal.privacy(HOSTING)))
         self._write('terms.html', _page('Terms of use', site_legal.terms(HOSTING)))
         self._write('disclaimer.html', _page('Copyright disclaimer', site_legal.disclaimer(HOSTING)))
@@ -1969,7 +1973,7 @@ def _version_assets(out):
     for f in (out / 'assets').rglob('*'):
         if f.is_file() and f.suffix in ('.css', '.js'):
             ver[f.relative_to(out / 'assets').as_posix()] = hashlib.sha1(f.read_bytes()).hexdigest()[:10]
-    rx = re.compile(r'((?:src|href)="(?:\.\./)*assets/)([^"?#]+\.(?:css|js))"')
+    rx = re.compile(r'((?:src|href)="(?:\.\./)*assets/)([^"?#]+\.(?:css|js))(?:\?v=[a-f0-9]+)?"')
     n = 0
     for f in out.rglob('*.html'):
         if f.relative_to(out).parts[0] == 'pack':
