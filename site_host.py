@@ -63,7 +63,7 @@ def wrangler_config(name='wosbwiki', d1_id='', kv_id=''):
     return json.dumps(cfg, indent=1)
 
 
-ASSETS_IGNORE = '_worker.js\nwrangler.jsonc\n_routes.json\n.assetsignore\n'
+ASSETS_IGNORE = '.git\n.git/**\n_worker.js\nwrangler.jsonc\n_routes.json\n.assetsignore\n'
 
 
 def write(out, *, redirects=(), ad_client='', not_found_html=None, worker_name='wosbwiki', d1_id='', kv_id=''):
