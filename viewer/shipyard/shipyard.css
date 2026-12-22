@@ -94,3 +94,13 @@
 .shipyardGameTree a{color:inherit}
 .shipyardGameViewport{overflow-x:auto}.shipyardGameShipImg{max-height:120px;object-fit:contain}
 .shipyardWrap{background:#0d1820;padding:14px;border-radius:10px;margin:10px 0}
+.sy-js .shipyardGameHover{display:none!important}
+.shipyardFloatTip{position:fixed;z-index:9999;display:grid;grid-template-columns:repeat(2,minmax(75px,1fr));gap:6px;width:236px;padding:12px;border:1px solid rgba(218,181,87,.55);border-radius:10px;background:linear-gradient(160deg,#232329,#111719);color:#e9eced;box-shadow:0 16px 36px rgba(0,0,0,.68);text-align:left;pointer-events:none;font-family:Arial,sans-serif}
+.shipyardFloatTip[hidden]{display:none}
+.shipyardFloatTip>strong,.shipyardFloatTip>em,.shipyardFloatTip>i{grid-column:1/-1}
+.shipyardFloatTip>strong{color:#f2d181;font-size:14px}
+.shipyardFloatTip>em{font-size:11px;font-style:normal;color:#b8c1c8}
+.shipyardFloatTip>span{display:grid;padding:6px;border:1px solid #363e41;border-radius:5px;background:#20272b}
+.shipyardFloatTip small{font-size:10px;color:#a5b0b5}
+.shipyardFloatTip b{font-size:12px}
+.shipyardFloatTip>i{font-size:10px;text-align:center;font-style:normal;color:#c5ac70}

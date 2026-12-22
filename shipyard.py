@@ -22,14 +22,14 @@ GROUPS = [
                             (0, ['La Salamandre', 'Le Requin', 'Diana', 'Friedrich Wilhelm', 'San Leandro', 'Montanes'])]),
     ('kai', 'KAI & SEVERIA', [(0, ['Horizont', 'Polacca', 'Russia', 'Qing Long', 'Poltava', 'Ingermanland']),
                               (1, ['Phoenix', 'Tie Long', 'Three Hierarchs', 'Georgy Pobedonosec', 'St. Pavel', '12 Apostolov'])]),
-    ('empire', 'EMPIRE', [(0, ['Balloon', 'Black Prince', 'Devourer', 'Deadfish', 'Octopus', 'Huracan'])]),
+    ('empire', 'IMPERIAL', [(0, ['Balloon', 'Black Prince', 'Devourer', 'Deadfish', 'Octopus', 'Huracan'])]),
     ('premium', 'PREMIUM AND UNIQUE SHIPS', [(1, ['Savannah', 'Eagle', 'Red Arrow', 'Prins Willem', 'Neptuno', 'Firestorm']),
                                              (1, ['Golden Apostle', 'Axel Thorsen', 'Sparrow', 'Shen', 'Adventure', 'Santisima Trinidad']),
                                              (1, ['Shunsen', 'Kwee Song', 'Flying Cloud', 'San Juan Nepomuceno', 'Azov', 'De Zeven Provincien']),
                                              (3, ['Kobukson', 'Vasa', 'Sovereign']),
                                              (5, ['Redoutable', 'La Royale']),
-                                             (1, ['Golden Hind', 'Santa Rosa', 'La Empresa'])]),
-    ('event', 'EVENT SHIPS', [(0, ['Leopard'])]),
+                                             (1, ['Golden Hind', 'Santa Rosa'])]),
+    ('event', 'EVENT SHIPS', [(0, ['Leopard', 'Al-Fatih', 'La Empresa'])]),
 ]
 STARS = {'essex': 'silver', 'anson': 'gold', 'victory': 'gold', 'constitution': 'silver', 'bellona': 'gold', 'sanmartin': 'gold',
          'lacouronne': 'gold', 'poltava': 'silver', '12apostolov': 'gold', 'prinswillem': 'gold', 'neptuno': 'gold', 'adventure': 'gold',
@@ -134,4 +134,5 @@ def render(ships: list[dict], href, depth: int = 1) -> str:
     return (f'<link rel="stylesheet" href="{up}assets/shipyard/shipyard.css"><div class="shipyardWrap"><div class="shipyardGameTree">'
             '<div class="shipyardGameHeading"><span>THE ARCHIPELAGO SHIPYARDS</span><span>Hover for ship statistics · Select a vessel to open details</span></div>'
             f'<div class="shipyardGameViewport" tabindex="0"><div class="shipyardGameSections">{"".join(sections)}</div></div>'
-            '<span class="shipyardGameMobileHint">Swipe sideways to explore the complete ship tree on smaller screens.</span></div></div>')
+            '<span class="shipyardGameMobileHint">Swipe sideways to explore the complete ship tree on smaller screens.</span></div></div>'
+            f'<script defer src="{up}assets/shipyard/shipyard-tip.js"></script>')

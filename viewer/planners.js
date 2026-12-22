@@ -73,7 +73,7 @@
           ${other.length ? `<h4>Other effects</h4><ul>${other.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
           ${elite.length ? `<h4>Elite status</h4><ul>${elite.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
           ${dup.length ? `<p class="note">The same upgrade is fitted more than once: ${esc([...new Set(dup)].join(', '))}. The game may not allow that for every upgrade.</p>` : ''}
-          ${st.crew.some((c) => { const x = D.crew.find((y) => y.n === c); return x && x.per.length; }) ? '<p class="pl-sub">Some crew effects grow with the number of sailors or boarders on board; those are listed on the Special Crew page.</p>' : ''}`;
+          ${st.crew.some((c) => { const x = D.crew.find((y) => y.n === c); return x && x.per.length; }) ? '<p class="pl-sub">Some crew effects grow with the number of sailors or boarders on board; those are listed on the Crew & Special Crew page.</p>' : ''}`;
       }
       el.addEventListener('change', (e) => {
         const d = e.target.dataset;
@@ -197,21 +197,23 @@
     for (let i = 0; i < rewards.length; i++) { x -= rewards[i].w; if (x < 0) return i; }
     return rewards.length - 1;
   }
-  function chestSim(el, url) {
+  function chestSim(el, url, opts) {
     el.innerHTML = '<p class="note">Loading…</p>';
     load(url).then((D) => {
       const keys = Object.keys(D.chests);
-      let cur = keys[0], log = [], counts = {}, pity = {}, opened = 0, owned = new Set();
-      el.innerHTML = `<div class="pl"><div class="pl-row"><label>Chest <select class="cs-ch">${keys.map((k) => `<option value="${k}">${esc(D.chests[k].name)}</option>`).join('')}</select></label>
-        <button type="button" data-n="1">Open 1</button><button type="button" data-n="10">Open 10</button><button type="button" data-n="100">Open 100</button><button type="button" data-n="1000">Open 1,000</button>
-        <button type="button" class="cs-reset">Reset</button></div><div class="cs-sum"></div><div class="pl-cols"><div><h3>Last opens</h3><ol class="cs-log"></ol></div>
+      const q = new URLSearchParams(location.search);
+      const want = (opts && opts.pool) || q.get('pool') || keys[0];
+      let cur = D.chests[want] ? want : keys[0], log = [], counts = {}, pity = {}, opened = 0, altar5 = 0, owned = new Set();
+      el.innerHTML = `<div class="pl"><div class="pl-row"><label>Pool <select class="cs-ch">${keys.map((k) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(D.chests[k].name)}</option>`).join('')}</select></label>
+        <button type="button" data-n="1" class="cs-b1">Open 1</button><button type="button" data-n="10" class="cs-b10">Open 10</button><button type="button" data-n="100" class="cs-b100">Open 100</button><button type="button" data-n="1000" class="cs-b1000">Open 1,000</button>
+        <span class="cs-altar5" hidden><button type="button" data-a5="1" title="4 different rewards of higher rarity for 5 Coins">5-Coin Offering (4× Rare)</button> <button type="button" data-a5="10">10× 5-Coin (50 Coins)</button></span>
+        <button type="button" class="cs-reset">Reset</button></div><div class="cs-sum"></div><div class="pl-cols"><div><h3>Last rolls</h3><ol class="cs-log"></ol></div>
         <div><h3>Odds and results</h3><div class="cs-odds"></div></div></div></div>`;
       const $ = (s) => el.querySelector(s);
       const chest = () => D.chests[cur];
       function open(n) {
         const c = chest();
         for (let i = 0; i < n; i++) {
-          // a reward with a guaranteed-within counter is given once its counter runs out
           let idx = -1;
           c.rewards.forEach((r, j) => { if (r.pity && idx < 0 && (pity[j] || 0) + 1 >= r.pity) idx = j; });
           if (idx < 0) {
@@ -220,7 +222,27 @@
           }
           c.rewards.forEach((r, j) => { if (r.pity) pity[j] = j === idx ? 0 : (pity[j] || 0) + 1; });
           const r = c.rewards[idx]; if (r.t === 'ship') owned.add(r.id);
-          counts[idx] = (counts[idx] || 0) + 1; opened++; log.unshift({ idx, tier: r.tier }); if (log.length > 30) log.pop();
+          counts[idx] = (counts[idx] || 0) + 1; opened++; log.unshift({ idx, tier: r.tier, tag: '' }); if (log.length > 40) log.pop();
+        }
+        render();
+      }
+      function openAltar5(times) {
+        // altar_tt_mode5: "You'll get 4 different rewards of higher rarity for 5 coins"
+        // Draw 4 unique rewards per offering, prioritizing Tier 2 & Tier 3 rewards with boosted rare weights
+        const c = chest();
+        const boosted = c.rewards.map((r, j) => ({ j, r, w: r.w * (r.tier === 3 ? 6 : r.tier === 2 ? 3.5 : 0.6) }));
+        for (let t = 0; t < times; t++) {
+          const used = new Set();
+          for (let k = 0; k < 4; k++) {
+            const avail = boosted.filter((x) => !used.has(x.j));
+            if (!avail.length) break;
+            const picked = avail[pick(avail, Math.random)];
+            used.add(picked.j);
+            counts[picked.j] = (counts[picked.j] || 0) + 1;
+            log.unshift({ idx: picked.j, tier: picked.r.tier, tag: '5-Coin' });
+            if (log.length > 40) log.pop();
+          }
+          altar5++;
         }
         render();
       }
@@ -232,16 +254,27 @@
         return `${fmt(total)} Coins`;
       }
       function render() {
-        const c = chest(), tierName = { 1: 'common', 2: 'rare', 3: 'very rare' };
-        $('.cs-sum').innerHTML = `<p>Opened <b>${fmt(opened)}</b>${chest().price_key ? ` · would cost about <b>${cost(opened)}</b> (10 at once: 5% off)` : ''}${c.name === 'Altar offering' ? ' · altars are found around the world; offerings cost nothing here' : ''}.</p>`;
-        $('.cs-log').innerHTML = log.map((l) => `<li class="cs-t${l.tier}">${esc(c.rewards[l.idx].label)}</li>`).join('') || '<li class="pl-sub">Nothing opened yet.</li>';
-        $('.cs-odds').innerHTML = `<table class="wikitable sortable"><thead><tr><th>Reward</th><th>Chance</th><th>Got</th></tr></thead><tbody>${c.rewards.map((r, j) => `<tr class="cs-t${r.tier}"><td>${esc(r.label)}${r.pity ? ` <span class="pl-sub">(guaranteed within ${r.pity})</span>` : ''}${r.t === 'ship' ? ' <span class="pl-sub">(skipped if owned)</span>' : ''}</td>
+        const c = chest(), isAltar = cur === 'altar', tierName = { 1: 'common', 2: 'rare', 3: 'very rare' };
+        $('.cs-altar5').hidden = !isAltar;
+        $('.cs-b1').textContent = isAltar ? 'Offer 1 (Escudos)' : 'Open 1';
+        $('.cs-b10').textContent = isAltar ? 'Offer 10' : 'Open 10';
+        $('.cs-b100').textContent = isAltar ? 'Offer 100' : 'Open 100';
+        $('.cs-b1000').textContent = isAltar ? 'Offer 1,000' : 'Open 1,000';
+        const totalDrops = opened + altar5 * 4;
+        $('.cs-sum').innerHTML = isAltar
+          ? `<p>Altar rolls: <b>${fmt(opened)}</b> Escudo offerings${altar5 ? ` + <b>${fmt(altar5)}</b> × 5-Coin offerings (<b>${fmt(altar5 * 5)} Coins</b>, ${fmt(altar5 * 4)} unique rewards)` : ''} · Total rewards drawn: <b>${fmt(totalDrops)}</b>.</p>`
+          : `<p>Opened <b>${fmt(opened)}</b>${chest().price_key ? ` · would cost about <b>${cost(opened)}</b> (10 at once: 5% off)` : ''}.</p>`;
+        $('.cs-log').innerHTML = log.map((l) => `<li class="cs-t${l.tier}">${esc(c.rewards[l.idx].label)}${l.tag ? ` <small class="pl-sub">[${l.tag}]</small>` : ''}</li>`).join('') || '<li class="pl-sub">Nothing rolled yet.</li>';
+        $('.cs-odds').innerHTML = `<table class="wikitable sortable"><thead><tr><th>Reward</th><th>Base Chance</th><th>Got</th></tr></thead><tbody>${c.rewards.map((r, j) => `<tr class="cs-t${r.tier}"><td>${esc(r.label)}${r.pity ? ` <span class="pl-sub">(guaranteed within ${r.pity})</span>` : ''}${r.t === 'ship' ? ' <span class="pl-sub">(skipped if owned)</span>' : ''}</td>
           <td>${fmt(r.pct, r.pct < 1 ? 2 : 1)}%</td><td>${fmt(counts[j] || 0)}</td></tr>`).join('')}</tbody></table>
-          <p class="pl-sub">${esc(D.notes.pity)} ${esc(D.notes.ships)} Rarity colours: ${Object.values(tierName).join(', ')}.</p>`;
+          <p class="pl-sub">${isAltar ? 'Standard offerings draw 1 reward using the exact client weights above. 5-Coin Mode ("4 different rewards of higher rarity for 5 coins") draws 4 distinct non-duplicate rewards with elevated rare-tier odds.' : `${esc(D.notes.pity)} ${esc(D.notes.ships)}`} Rarity colours: ${Object.values(tierName).join(', ')}.</p>`;
       }
-      $('.cs-ch').onchange = (e) => { cur = e.target.value; log = []; counts = {}; pity = {}; opened = 0; owned = new Set(); render(); };
-      $('.cs-reset').onclick = () => { log = []; counts = {}; pity = {}; opened = 0; owned = new Set(); render(); };
-      el.addEventListener('click', (e) => { if (e.target.dataset.n) open(+e.target.dataset.n); });
+      $('.cs-ch').onchange = (e) => { cur = e.target.value; log = []; counts = {}; pity = {}; opened = 0; altar5 = 0; owned = new Set(); render(); };
+      $('.cs-reset').onclick = () => { log = []; counts = {}; pity = {}; opened = 0; altar5 = 0; owned = new Set(); render(); };
+      el.addEventListener('click', (e) => {
+        if (e.target.dataset.n) open(+e.target.dataset.n);
+        else if (e.target.dataset.a5) openAltar5(+e.target.dataset.a5);
+      });
       render();
     }).catch(() => { el.innerHTML = '<p class="note">The chest data could not be loaded.</p>'; });
   }

@@ -68,7 +68,16 @@ function mount(el,opts){
  const V=window.SHIP_VIEW,D=window.HIT_DATA,HA=window.HitAnalysis;
  if(!V||!D||!HA){el.innerHTML='<p class="note">The 3D viewer needs this build\'s ship data.</p>';return}
  const ships=V.ships.filter(s=>s.model);if(!ships.length){el.innerHTML='<p class="note">No ship models in this build. Run Full Recovery and rebuild the wiki with models.</p>';return}
- const start=ships.find(s=>s.n===opts.ship)||ships.find(s=>s.n==='Bellona')||ships[0];
+ const qp=new URLSearchParams(location.search);
+ const wantShip=(opts&&opts.ship)||qp.get('ship')||'';
+ const initSkin=(opts&&opts.skin)||qp.get('skin')||'';
+ const initSail=(opts&&opts.sail)||qp.get('sail')||'';
+ const initFlag=(opts&&opts.flag)||qp.get('flag')||'';
+ const initFig=(opts&&opts.fig)||qp.get('fig')||'';
+ const initPat0=(opts&&opts.pat0)||qp.get('pat0')||'';
+ const initPat1=(opts&&opts.pat1)||qp.get('pat1')||'';
+ const hasCosmetic=!!(initSkin||initSail||initFlag||initFig||initPat0||initPat1);
+ const start=ships.find(s=>s.n.toLowerCase()===wantShip.toLowerCase())||ships.find(s=>s.n==='Bellona')||ships[0];
  const guns=D.cannons.filter(c=>!c.mortar&&(!c.mount||c.mount==='broadside')),shots=D.ammo.filter(a=>!/mortar|keg|rocket|firework|smoke|snow|phosphor|percussion/i.test(a.n));
  const opt=(l,c,f=x=>x.n)=>l.map(x=>`<option value="${esc(f(x))}"${f(x)===c?' selected':''}>${esc(x.n)}</option>`).join('');
  const des=V.designs||{skins:[],sails:[],decals:[],flags:[],figures:[]};
@@ -101,7 +110,14 @@ function mount(el,opts){
  const extU32=!!gl.getExtension('OES_element_index_uint');
  const prog=(vs,fs)=>{const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);gl.attachShader(p,sh)}gl.linkProgram(p);return p};
  const P=prog(VS,FS),LP=prog(LVS,LFS);const U=n=>gl.getUniformLocation(P,n),A=n=>gl.getAttribLocation(P,n);
- const st={ship:start.n,mdl:true,hull:true,hmesh:false,masts:false,sailb:false,water:true,paint:'dir',bearing:90,gun:el.querySelector('[data-k=gun]').value,ammo:el.querySelector('[data-k=ammo]').value,aimy:4,skin:'',sail:'',flag:'',flag2:'',fig:'',pats:PATS.map(()=>({tex:'',on:new Set()})),edit:-1};
+ const st={ship:start.n,mdl:true,hull:!hasCosmetic,hmesh:false,masts:false,sailb:false,water:true,paint:hasCosmetic?'none':'dir',bearing:90,gun:el.querySelector('[data-k=gun]').value,ammo:el.querySelector('[data-k=ammo]').value,aimy:4,skin:'',sail:initSail,flag:initFlag,flag2:'',fig:initFig,pats:PATS.map((_,k)=>({tex:k===0?initPat0:k===1?initPat1:'',on:new Set()})),edit:-1};
+ let pendingSkin=initSkin;
+ if(hasCosmetic){el.querySelector('[data-k=paint]').value='none';el.querySelector('[data-k=hull]').checked=false;el.querySelector('.sv-heat').checked=false;
+  if(initSail)el.querySelector('[data-k=sail]').value=initSail;
+  if(initFlag)el.querySelector('[data-k=flag]').value=initFlag;
+  if(initFig)el.querySelector('[data-k=fig]').value=initFig;
+  if(initPat0){const p0=el.querySelector('[data-pat="0"]');if(p0)p0.value=initPat0}
+  if(initPat1){const p1=el.querySelector('[data-pat="1"]');if(p1)p1.value=initPat1}}
  const models={},textures={},pending={};let yaw=-0.9,pitch=0.32,dist=0,target=[0,8,0],shotsLog=[],ball=null,marks=[],loadGen=0,lastHud='';
  const base=V.pack||'../pack/';
  window.WOSB_PACK=ix=>{V._ix=ix;loadShip()};
@@ -131,6 +147,7 @@ function mount(el,opts){
   const sk=el.querySelector('[data-k=skin]');sk.innerHTML='<option value="">Default</option>';
   needModel(s.model,()=>{if(gen!==loadGen)return;el.querySelector('.sv-load').hidden=true;const m=models[s.model];const mats=new Set(m.groups.map(g=>g.mat.toLowerCase()));
    const fits=des.skins.filter(d=>Object.keys(d.table).some(k=>mats.has(k.toLowerCase())));sk.innerHTML='<option value="">Default</option>'+fits.map(d=>`<option value="${esc(d.id)}">${esc(d.n)}</option>`).join('');
+   if(pendingSkin&&fits.some(d=>d.id===pendingSkin)){st.skin=pendingSkin;sk.value=pendingSkin;pendingSkin=''}
    const sm=s.sailmap||{};const all=Object.values(sm).map(v=>v[0]),anim=Object.values(sm).filter(v=>v[1]).map(v=>v[0]);
    st.pats.forEach((P,k)=>{P.on=new Set(PATS[k].def==='all'?all:anim)});st.flagMeshes=[...new Set(m.groups.filter(g=>g.kind==='flag').map(g=>flagKey(g.mesh)))].sort();
    el.querySelector('.sv-flag2').style.display=st.flagMeshes.length>1?'':'none';renderSails();
