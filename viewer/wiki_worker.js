@@ -400,7 +400,7 @@ async function translated(request, env, url, lang, ctx) {
   const english = await englishPage(request, env, url, rest);
   if (!english.ok || !(english.headers.get('content-type') || '').includes('text/html')) return english;
   const tag = english.headers.get('etag') || '';
-  const cacheKey = new Request(`${url.origin}/__tr_v3/${lang}${rest}?v=${encodeURIComponent(tag)}`);
+  const cacheKey = new Request(`${url.origin}/__tr_v4/${lang}${rest}?v=${encodeURIComponent(tag)}`);
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   if (cache) {
     const hit = await cache.match(cacheKey);
