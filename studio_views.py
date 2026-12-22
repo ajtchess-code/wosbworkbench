@@ -19,6 +19,7 @@ from workbench_db import home, slugify
 import asset_recreator
 import client_inspector
 import deep_datamine
+import patch_diff
 import shader_recovery
 
 try:
@@ -765,16 +766,19 @@ class CodeFormulasView:
         self.tab_code = ttk.Frame(self.nb, padding=8)
         self.tab_calc = ttk.Frame(self.nb, padding=8)
         self.tab_deep = ttk.Frame(self.nb, padding=8)
+        self.tab_patch = ttk.Frame(self.nb, padding=8)
 
         self.nb.add(self.tab_form, text='  Extracted Client Formulas  ')
         self.nb.add(self.tab_code, text='  .NET Class & IL Disassembler  ')
         self.nb.add(self.tab_calc, text='  Quick Formula Calculator  ')
         self.nb.add(self.tab_deep, text='  Deep Wiki Dataminer  ')
+        self.nb.add(self.tab_patch, text='  Patch Diff & Media Browser  ')
 
         self._build_formulas_tab(self.tab_form)
         self._build_code_tab(self.tab_code)
         self._build_calc_tab(self.tab_calc)
         self._build_deep_datamine_tab(self.tab_deep)
+        self._build_patch_media_tab(self.tab_patch)
 
     def _browse_root(self):
         d = filedialog.askdirectory(title='Select WoSB game folder', parent=self.app.root)
@@ -1123,6 +1127,8 @@ class CodeFormulasView:
             ('tables', 'Under-Used Game Tables', str(counts.get('ship_designs_total', 0)), files.get('tables_md', '')),
             ('enums', 'Game Enums Catalog', str(counts.get('enums_total', 0)), files.get('enums_md', '')),
             ('contract', 'Client-Server State Contract', str(counts.get('state_contract_messages', 0)), files.get('contract_md', '')),
+            ('localization', 'Official Localization Glossaries', str(counts.get('localization_languages', 0)) + ' langs', files.get('localization_md', '')),
+            ('media', 'Client Audio, Shaders & Video', str(counts.get('media_sounds', 0)) + ' snd', files.get('media_md', '')),
         ]
         for key, label, metric, path in rows:
             self._deep_files[key] = path
@@ -1191,3 +1197,78 @@ class CodeFormulasView:
             self.app._notice('Deep Wiki Datamine complete', f'Saved Markdown + JSON wiki dossiers to:\n{out}', kind='success')
 
         self.app._run_async(task, done, 'Running Deep Wiki Datamine…')
+
+    # ------------------------------------------------------------ Tab 5: Patch Diff & Audio/Shader Browser
+    def _build_patch_media_tab(self, parent):
+        bar = ttk.Frame(parent)
+        bar.pack(fill='x', pady=(0, 8))
+        ttk.Button(bar, text='Snapshot & Diff Client', style='Accent.TButton', command=self._run_patch_diff).pack(side='left', padx=(0, 6))
+        ttk.Button(bar, text='Compare Client vs. Wiki Folder…', style='Small.TButton', command=self._run_wiki_diff).pack(side='left', padx=(0, 6))
+        ttk.Button(bar, text='Index Audio & Shaders', style='Small.TButton', command=self._run_media_index).pack(side='left', padx=(0, 6))
+        ttk.Button(bar, text='Export Audio Files…', style='Small.TButton', command=self._export_audio_files).pack(side='left')
+        self.patch_status_var = tk.StringVar(value='Snapshot client builds to auto-generate Patch Notes, or browse client audio & shaders.')
+        ttk.Label(parent, textvariable=self.patch_status_var).pack(anchor='w', pady=(0, 6))
+        self.patch_txt = self._text_box(parent, wrap='word')
+        self.patch_txt.pack(fill='both', expand=True)
+
+    def _run_patch_diff(self):
+        root = self._root()
+        if not root or not Path(root).is_dir():
+            return self.app._notice('Patch Diff', 'Set a valid WoSB game folder first.', kind='warning')
+        def task(_ctx=None):
+            return patch_diff.save_latest_snapshot_and_diff(root)
+        def done(res):
+            diff, md_path = res
+            md = patch_diff.format_diff_markdown(diff)
+            self.patch_txt.delete('1.0', 'end')
+            self.patch_txt.insert('1.0', md)
+            self.patch_status_var.set(f'Saved Patch Diff report to {md_path}')
+        self.app._run_async(task, done, 'Snapshotting and diffing client…')
+
+    def _run_wiki_diff(self):
+        root = self._root()
+        if not root or not Path(root).is_dir():
+            return self.app._notice('Compare vs. Wiki', 'Set a valid WoSB game folder first.', kind='warning')
+        wdir = filedialog.askdirectory(title='Select local wosbwiki folder', parent=self.app.root)
+        if not wdir:
+            return
+        def task(_ctx=None):
+            return patch_diff.diff_client_vs_wiki(root, wdir)
+        def done(diff):
+            self.patch_txt.delete('1.0', 'end')
+            self.patch_txt.insert('1.0', patch_diff.format_diff_markdown(diff))
+            self.patch_status_var.set(
+                f"Wiki Sync Check: {len(diff['missing_in_wiki'])} missing ships, {len(diff['stat_drifts'])} stat drifts"
+            )
+        self.app._run_async(task, done, 'Comparing client against wiki…')
+
+    def _run_media_index(self):
+        root = self._root()
+        if not root or not Path(root).is_dir():
+            return self.app._notice('Media Browser', 'Set a valid WoSB game folder first.', kind='warning')
+        out = home() / 'Research' / 'DeepDatamine'
+        def task(_ctx=None):
+            return deep_datamine.inventory_client_media(root, out)
+        def done(inv):
+            md_p = out / 'Client-Media-Inventory.md'
+            txt = md_p.read_text(encoding='utf-8', errors='replace') if md_p.is_file() else json.dumps(inv, indent=2)
+            self.patch_txt.delete('1.0', 'end')
+            self.patch_txt.insert('1.0', txt)
+            self.patch_status_var.set(
+                f"Indexed {inv['sounds_count']} sounds, {inv['shaders_count']} shaders, {inv['videos_count']} videos"
+            )
+        self.app._run_async(task, done, 'Indexing client media…')
+
+    def _export_audio_files(self):
+        root = self._root()
+        if not root or not Path(root).is_dir():
+            return self.app._notice('Export Audio', 'Set a valid WoSB game folder first.', kind='warning')
+        dst = filedialog.askdirectory(title='Select export folder for Data/Sounds audio', parent=self.app.root)
+        if not dst:
+            return
+        def task(_ctx=None):
+            return deep_datamine.export_client_audio(root, dst)
+        def done(rep):
+            self.patch_status_var.set(f"Exported {rep['exported']} audio files to {rep['output_dir']}")
+            self.app._notice('Audio Export Complete', f"Exported {rep['exported']} audio files to:\n{rep['output_dir']}", kind='success')
+        self.app._run_async(task, done, 'Exporting client audio…')
