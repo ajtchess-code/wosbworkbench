@@ -18,6 +18,7 @@ from tkinter import ttk, filedialog, messagebox
 from workbench_db import home, slugify
 import asset_recreator
 import client_inspector
+import deep_datamine
 import shader_recovery
 
 try:
@@ -763,14 +764,17 @@ class CodeFormulasView:
         self.tab_form = ttk.Frame(self.nb, padding=8)
         self.tab_code = ttk.Frame(self.nb, padding=8)
         self.tab_calc = ttk.Frame(self.nb, padding=8)
+        self.tab_deep = ttk.Frame(self.nb, padding=8)
 
         self.nb.add(self.tab_form, text='  Extracted Client Formulas  ')
         self.nb.add(self.tab_code, text='  .NET Class & IL Disassembler  ')
         self.nb.add(self.tab_calc, text='  Quick Formula Calculator  ')
+        self.nb.add(self.tab_deep, text='  Deep Wiki Dataminer  ')
 
         self._build_formulas_tab(self.tab_form)
         self._build_code_tab(self.tab_code)
         self._build_calc_tab(self.tab_calc)
+        self._build_deep_datamine_tab(self.tab_deep)
 
     def _browse_root(self):
         d = filedialog.askdirectory(title='Select WoSB game folder', parent=self.app.root)
@@ -1045,3 +1049,145 @@ class CodeFormulasView:
         ]
         self.calc_out.delete('1.0', 'end')
         self.calc_out.insert('1.0', '\n'.join(lines))
+
+    # ------------------------------------------------------------ Tab 4: Deep Wiki Dataminer
+    def _build_deep_datamine_tab(self, parent):
+        self._deep_files = {}
+        self._deep_current_text = ''
+        top = ttk.Frame(parent)
+        top.pack(fill='x', pady=(0, 6))
+        self.deep_run_btn = ttk.Button(
+            top,
+            text='Run Deep Wiki Datamine (Loot, Constants, Tables, Enums & State Contract)',
+            style='Accent.TButton',
+            command=self.run_deep_datamine,
+        )
+        self.deep_run_btn.pack(side='left', padx=(0, 8))
+        ttk.Button(top, text='Load Latest', style='Small.TButton', command=self._load_existing_deep_datamine).pack(side='left', padx=(0, 8))
+        ttk.Button(top, text='Open Output Folder', style='Small.TButton', command=self._open_deep_folder).pack(side='left')
+
+        self.deep_status_var = tk.StringVar(value='Mines WosbLoot.cs drop tables, Common.dll shared constants/dictionaries/switches, under-used _lzcommon.wosb tables, 232+ enums, and 553 static DTOs (read-only).')
+        ttk.Label(parent, textvariable=self.deep_status_var).pack(anchor='w', pady=(2, 4))
+        self.deep_prog = ttk.Progressbar(parent, orient='horizontal', mode='determinate', maximum=100)
+        self.deep_prog.pack(fill='x', pady=(0, 6))
+
+        flt = ttk.Frame(parent)
+        flt.pack(fill='x', pady=(0, 6))
+        ttk.Label(flt, text='Filter lines in dossier:').pack(side='left', padx=(0, 6))
+        self.deep_filter_var = tk.StringVar()
+        ent = ttk.Entry(flt, textvariable=self.deep_filter_var)
+        ent.pack(side='left', fill='x', expand=True)
+        ent.bind('<KeyRelease>', lambda _e: self._apply_deep_filter())
+        ttk.Button(flt, text='Clear', style='Small.TButton', command=lambda: (self.deep_filter_var.set(''), self._apply_deep_filter())).pack(side='left', padx=(6, 0))
+
+        pane = ttk.PanedWindow(parent, orient='horizontal')
+        pane.pack(fill='both', expand=True)
+        left = ttk.Frame(pane)
+        right = ttk.Frame(pane)
+        pane.add(left, weight=3)
+        pane.add(right, weight=7)
+
+        self.deep_tree = ttk.Treeview(left, columns=('dossier', 'metric'), show='headings', height=16)
+        self.deep_tree.heading('dossier', text='Wiki Dossier')
+        self.deep_tree.heading('metric', text='Items')
+        self.deep_tree.column('dossier', width=230)
+        self.deep_tree.column('metric', width=70)
+        self.deep_tree.pack(fill='both', expand=True)
+        self.deep_tree.bind('<<TreeviewSelect>>', self._on_deep_select)
+
+        self.deep_txt = self._text_box(right, wrap='none')
+        self.deep_txt.pack(fill='both', expand=True, padx=(8, 0))
+        self._load_existing_deep_datamine()
+
+    def _open_deep_folder(self):
+        out = home() / 'Research' / 'DeepDatamine'
+        out.mkdir(parents=True, exist_ok=True)
+        try:
+            if os.name == 'nt':
+                os.startfile(str(out))
+            else:
+                self.app._notice('Deep Datamine Folder', str(out))
+        except Exception as exc:
+            self.app._notice('Deep Datamine Folder', f'{out}\n{exc}')
+
+    def _populate_deep_tree(self, summary: dict):
+        counts = summary.get('counts') or {}
+        files = summary.get('files') or {}
+        self._deep_files = {}
+        for child in self.deep_tree.get_children():
+            self.deep_tree.delete(child)
+        rows = [
+            ('master', 'Wiki Master Dossier', str(counts.get('lzcommon_tables', 0)) + ' tbl', files.get('master_dossier', '')),
+            ('loot', 'Sea Loot & Drop Tables', str(counts.get('sea_loot_generators', 0)), files.get('loot_md', '')),
+            ('mechanics', 'Shared Mechanics & Constants', str(counts.get('shared_constants', 0)), files.get('mechanics_md', '')),
+            ('tables', 'Under-Used Game Tables', str(counts.get('ship_designs_total', 0)), files.get('tables_md', '')),
+            ('enums', 'Game Enums Catalog', str(counts.get('enums_total', 0)), files.get('enums_md', '')),
+            ('contract', 'Client-Server State Contract', str(counts.get('state_contract_messages', 0)), files.get('contract_md', '')),
+        ]
+        for key, label, metric, path in rows:
+            self._deep_files[key] = path
+            self.deep_tree.insert('', 'end', iid=key, values=(label, metric))
+        first = self._deep_files.get('master', '')
+        if first and Path(first).is_file():
+            self._deep_current_text = Path(first).read_text(encoding='utf-8', errors='replace')
+            self._apply_deep_filter()
+
+    def _load_existing_deep_datamine(self):
+        spath = home() / 'Research' / 'DeepDatamine' / 'Deep-Datamine-Summary.json'
+        if not spath.is_file():
+            self.deep_txt.delete('1.0', 'end')
+            self.deep_txt.insert('1.0', 'Click "Run Deep Wiki Datamine" above to mine all sea loot drop rates, shared Common.dll gameplay constants, under-used _lzcommon.wosb tables, 232+ game enums, and 553 static client-server DTOs into wiki-ready Markdown & JSON.')
+            return
+        try:
+            summary = json.loads(spath.read_text(encoding='utf-8'))
+            self._populate_deep_tree(summary)
+            self.deep_status_var.set(f'Loaded Deep Datamine from {summary.get("generated_utc", "")} ({spath.parent})')
+        except Exception as exc:
+            self.deep_status_var.set(f'Could not read existing summary: {exc}')
+
+    def _on_deep_select(self, _e=None):
+        sel = self.deep_tree.selection()
+        if not sel:
+            return
+        path = self._deep_files.get(sel[0], '')
+        if path and Path(path).is_file():
+            self._deep_current_text = Path(path).read_text(encoding='utf-8', errors='replace')
+            self._apply_deep_filter()
+
+    def _apply_deep_filter(self):
+        q = self.deep_filter_var.get().strip().casefold()
+        if not q:
+            shown = self._deep_current_text
+        else:
+            matches = [ln for ln in self._deep_current_text.splitlines() if q in ln.casefold()]
+            shown = '\n'.join(matches) if matches else f'No lines matching "{q}" in this dossier.'
+        self.deep_txt.delete('1.0', 'end')
+        self.deep_txt.insert('1.0', shown)
+
+    def run_deep_datamine(self):
+        root = self._root()
+        if not root or not Path(root).is_dir():
+            return self.app._notice('Deep Wiki Dataminer', 'Set a valid WoSB game folder first.', kind='warning')
+        self.deep_run_btn.configure(state='disabled')
+        self.deep_prog.configure(value=0)
+        out = home() / 'Research' / 'DeepDatamine'
+
+        def task(ctx):
+            def on_prog(frac, msg):
+                ctx.progress(frac, msg)
+                self.app.root.after(0, lambda f=frac, m=msg: (self.deep_prog.configure(value=f * 100), self.deep_status_var.set(m)))
+            return deep_datamine.run_deep_datamine(root, out, data_home=home(), progress=on_prog)
+
+        def done(res):
+            summary, spath = res
+            self.deep_run_btn.configure(state='normal')
+            self.deep_prog.configure(value=100)
+            self._populate_deep_tree(summary)
+            c = summary.get('counts') or {}
+            self.deep_status_var.set(
+                f"Done! {c.get('sea_loot_generators', 0)} loot generators · {c.get('shared_constants', 0)} constants · "
+                f"{c.get('enums_total', 0)} enums · {c.get('state_contract_messages', 0)} DTOs -> {out}"
+            )
+            self.app._notice('Deep Wiki Datamine complete', f'Saved Markdown + JSON wiki dossiers to:\n{out}', kind='success')
+
+        self.app._run_async(task, done, 'Running Deep Wiki Datamine…')

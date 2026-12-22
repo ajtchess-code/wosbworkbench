@@ -26,18 +26,9 @@
       window.dataLayer.push({'gtm.start': Date.now(), event:'gtm.js'});
       load('https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(script.dataset.gtm));
     }
-    // Only an independently configured, certified CMP can authorize Google ads.
-    if (choice.ads && script.dataset.client && typeof window.__tcfapi === 'function') {
-      let loaded = false;
-      window.__tcfapi('addEventListener', 2, (data, ok) => {
-        if (!ok || !['tcloaded','useractioncomplete'].includes(data?.eventStatus)) return;
-        const allowed = data.gdprApplies === false || (data.gdprApplies === true &&
-          data.vendor?.consents?.[755] && data.purpose?.consents?.[1]);
-        if (allowed && !loaded) {
-          loaded = true;
-          load('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(script.dataset.client));
-        } else if (!allowed && loaded) location.reload();
-      });
+    // Load AdSense if not already included statically in <head>; Google's built-in CMP handles EEA/UK consent.
+    if (choice.ads && script.dataset.client && !document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]')) {
+      load('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(script.dataset.client));
     }
   }
   function show() {

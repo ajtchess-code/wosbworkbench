@@ -812,6 +812,7 @@ class App:
             ]),
             ('2. Client Code, Formulas & Protocol',[
                 ('Open Code & Formulas Inspector','Browse Common.dll & TheraEngine.dll classes, view annotated IL without ILSpy, and extract verified formulas.',lambda:self._open_code_tab(0)),
+                ('Open Deep Wiki Dataminer','1-click static mining of WosbLoot.cs drop tables, 370+ Common.dll shared constants, under-used _lzcommon tables, 232+ enums, and 553 static DTOs.',lambda:self._open_code_tab(3)),
                 ('Decompile client to C# (ILSpy)','Full C# projects per assembly plus a searchable source index (needs .NET SDK + ilspycmd).',self._dm_decompile),
                 ('Search decompiled source','Find classes, methods and text across the decompiled client.',self._dm_search_source),
                 ('Extract message definitions','Message classes, wire field order and opcode enums from client / Steam / launcher assemblies.',self._protocol_extract),

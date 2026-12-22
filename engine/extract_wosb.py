@@ -108,7 +108,7 @@ class Extractor:
                 archive_rows.append({'ArchivePath':info.filename,'Bytes':len(b),'SHA256':digest(b)})
                 if len(rel.parts)==1:
                     try:
-                        data=json.loads(b.decode('utf-8-sig'))
+                        data=json.loads(re.sub(r',(\s*[}\]])',r'\1',b.decode('utf-8-sig')))
                         self.raw[rel.stem]=data
                         dest=self.out/'RawData'/rel.with_suffix('.json');dest.parent.mkdir(parents=True,exist_ok=True)
                         dest.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')

@@ -18,7 +18,7 @@ SELF_TEST_MODULES = [
     'ship_viewer', 'model_lab', 'appearance_lab', 'gltf_export', 'discovery_center', 'research_suite',
     'advanced_network', 'advanced_assets', 'advanced_catalog', 'advanced_release', 'workbench_ui', 'ui_extras',
     'battle_sim', 'model_pack', 'combat_sim', 'ball_damage', 'damage_fit', 'wiki_site', 'wiki_publish', 'bom_publish', 'shipyard', 'site_seo', 'site_compact', 'site_legal', 'site_host', 'site_titlecase', 'site_world', 'site_wording', 'site_effects', 'site_extras', 'site_tools', 'site_trade', 'git_push', 'mechanics_pages',
-    'mechanics_reference', 'hitbox_recovery', 'damage_model', 'asset_recreator', 'client_inspector', 'studio_views',
+    'mechanics_reference', 'hitbox_recovery', 'damage_model', 'asset_recreator', 'client_inspector', 'deep_datamine', 'studio_views',
 ]
 ENGINE_MODULES = ['full_recovery', 'extract_wosb', 'analyze_one', 'protocol_extract', 'xnb_geometry', 'xnb_shaders', 'material_registry', 'client_metadata']
 BUNDLED = ['Starter-Catalog.sqlite3', 'Research-Ballistics-Catalog.json', 'Research-Ship-Designs.json',

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import html
 
-POLICY_DATE = 'November 19, 2026'
+POLICY_DATE = 'December 22, 2026'
 GAME = 'World of Sea Battle'
 OWNER = 'Thera Interactive'
 
@@ -31,7 +31,7 @@ def privacy(h):
     return (
         f'<p class="note">Last updated: {POLICY_DATE}</p>'
         f'<p>This policy explains what information is collected when you visit the {_e(site)} at <a href="{_e(url)}">{_e(url)}</a>, who collects it, and the choices you have. '
-        f'The {_e(site)} is a free, non-profit community fan site for {GAME}, run by volunteers from the Band of Misfits guild ("we").</p>'
+        f'The {_e(site)} is a free, independent ad-supported community fan site for {GAME}, run by volunteers from the Band of Misfits guild ("we").</p>'
         '<h2 id="summary">The short version</h2><ul>'
         '<li>Reading the wiki needs no account. Logging in with Discord is optional and only used for sending reports and for the admin area.</li>'
         '<li>If you send a report through "Report a problem" or "Tell us", we keep what you write so the wiki team can act on it.</li>'
@@ -100,7 +100,7 @@ def terms(h):
         f'<p class="note">Last updated: {POLICY_DATE}</p>'
         f'<p>By using the {_e(site)} you agree to these terms. If you do not agree, please do not use the site.</p>'
         '<h2 id="what">What the site is</h2>'
-        f'<p>The {_e(site)} is a free, unofficial, non-profit fan reference for {GAME}. Information is provided "as is", for personal and educational use. '
+        f'<p>The {_e(site)} is a free, unofficial, independent community fan reference for {GAME}. Information is provided "as is", for personal and educational use. '
         'Game data is taken from the game and can change with any game update; some values (for example damage rolls and fire chances) are decided by the game '
         'server and are estimates. We work to keep things accurate but make no guarantee that anything on the site is complete, current or error-free.</p>'
         '<h2 id="use">Acceptable use</h2><p>You may read, link to and share pages, and quote reasonable short extracts with a link back to the page. You may not:</p><ul>'
@@ -135,7 +135,7 @@ def disclaimer(h):
         '<h2 id="owner">Game content belongs to its owner</h2>'
         f'<p>{GAME}, its name and logo, and all game content shown or described on this site belong to {OWNER} and its licensors. That includes the ship and character '
         'imagery, icons, 3D models, textures, sails, flags and other designs, maps, sounds, in-game text and the game data the pages are built from. '
-        f'All of these are trademarks or copyright of {OWNER}. They are used here for non-commercial reference and commentary, to help players '
+        f'All of these are trademarks or copyright of {OWNER}. They are used here for informational fan reference and commentary, to help players '
         'understand the game, and no ownership of them is claimed.</p>'
         '<p>Ads on the site only cover hosting and running costs. The game content shown is not sold, licensed or offered for download.</p>'
         '<h2 id="ours">What is ours</h2>'

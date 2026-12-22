@@ -249,6 +249,8 @@ async function pack(request, env, url) {
 // new publish only translates new or changed text. Finished pages are also kept in Cloudflare's cache.
 const LANGS = { zh: 'Chinese', hi: 'Hindi', es: 'Spanish', ar: 'Arabic', fr: 'French', bn: 'Bengali', pt: 'Portuguese', ru: 'Russian',
   id: 'Indonesian', ur: 'Urdu', de: 'German', ja: 'Japanese', tr: 'Turkish', ko: 'Korean' };
+const OG_LOCALE = { zh: 'zh_CN', hi: 'hi_IN', es: 'es_ES', ar: 'ar_AR', fr: 'fr_FR', bn: 'bn_BD', pt: 'pt_BR', ru: 'ru_RU',
+  id: 'id_ID', ur: 'ur_PK', de: 'de_DE', ja: 'ja_JP', tr: 'tr_TR', ko: 'ko_KR' };
 const RTL = new Set(['ar', 'ur']);
 const SKIP_TAGS = new Set(['script', 'style', 'code', 'pre', 'textarea', 'svg', 'kbd', 'samp']);
 const ATTRS = /(\s(?:alt|title|placeholder|aria-label)=")([^"]*)(")/g;
@@ -355,7 +357,13 @@ function localise(html, lang, path, origin) {
   let out = html.replace(/<html lang="en"/, `<html lang="${lang}"${dir}`);
   // assets live at the root; pages stay inside /<lang>/
   out = out.replace(/((?:src|href)=")((?:\.\.\/)*)(assets\/|pack\/|favicon\.ico|apple-touch-icon\.png|site\.webmanifest|search\.json)/g, '$1/$3');
-  out = out.replace(/(<link rel="canonical" href=")[^"]*(")/, `$1${origin}/${lang}${path}$2`).replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${origin}/${lang}${path}$2`);
+  const locUrl = `${origin}/${lang}${path}`;
+  out = out.replace(/(<link rel="canonical" href=")[^"]*(")/, `$1${locUrl}$2`).replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${locUrl}$2`);
+  if (OG_LOCALE[lang]) {
+    if (out.includes('property="og:locale"')) out = out.replace(/(<meta property="og:locale" content=")[^"]*(")/, `$1${OG_LOCALE[lang]}$2`);
+    else out = out.replace(/(<meta property="og:url"[^>]*>)/, `$1<meta property="og:locale" content="${OG_LOCALE[lang]}">`);
+  }
+  out = out.replace(/"inLanguage"\s*:\s*"en"/g, `"inLanguage":"${lang}"`);
   out = out.replace(/<body(?=\s|>)/, `<body data-lang="${lang}"`);
   return out;
 }
@@ -399,14 +407,16 @@ async function translated(request, env, url, lang, ctx) {
     'content-type': 'text/html; charset=utf-8',
     'content-language': lang,
     'x-frame-options': 'DENY',
-    'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests",
     'x-content-type-options': 'nosniff',
     'strict-transport-security': 'max-age=31536000; includeSubDomains',
     'referrer-policy': 'strict-origin-when-cross-origin',
     'permissions-policy': 'camera=(), microphone=(), geolocation=()',
-    'cross-origin-opener-policy': 'same-origin',
+    'cross-origin-opener-policy': 'same-origin-allow-popups',
     'cache-control': missing ? 'no-store' : 'public, max-age=600',
   };
+  // Never let search engines index partially-translated pages; they index cleanly once KV finishes warming.
+  if (missing) headers['x-robots-tag'] = 'noindex, follow';
   const fullRes = new Response(page, { headers });
   if (cache && !missing) { const put = cache.put(cacheKey, fullRes.clone()); ctx && ctx.waitUntil ? ctx.waitUntil(put) : await put; }
   return request.method === 'HEAD' ? new Response(null, { status: 200, headers }) : fullRes;
