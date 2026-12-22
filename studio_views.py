@@ -20,6 +20,7 @@ import asset_recreator
 import client_inspector
 import deep_datamine
 import patch_diff
+import extended_exporters
 import shader_recovery
 
 try:
@@ -1205,7 +1206,8 @@ class CodeFormulasView:
         ttk.Button(bar, text='Snapshot & Diff Client', style='Accent.TButton', command=self._run_patch_diff).pack(side='left', padx=(0, 6))
         ttk.Button(bar, text='Compare Client vs. Wiki Folder…', style='Small.TButton', command=self._run_wiki_diff).pack(side='left', padx=(0, 6))
         ttk.Button(bar, text='Index Audio & Shaders', style='Small.TButton', command=self._run_media_index).pack(side='left', padx=(0, 6))
-        ttk.Button(bar, text='Export Audio Files…', style='Small.TButton', command=self._export_audio_files).pack(side='left')
+        ttk.Button(bar, text='Export Audio Files…', style='Small.TButton', command=self._export_audio_files).pack(side='left', padx=(0, 6))
+        ttk.Button(bar, text='Export Extended Tables (Arena/POIs/Audio)…', style='Small.TButton', command=self._run_extended_export).pack(side='left')
         self.patch_status_var = tk.StringVar(value='Snapshot client builds to auto-generate Patch Notes, or browse client audio & shaders.')
         ttk.Label(parent, textvariable=self.patch_status_var).pack(anchor='w', pady=(0, 6))
         self.patch_txt = self._text_box(parent, wrap='word')
@@ -1272,3 +1274,21 @@ class CodeFormulasView:
             self.patch_status_var.set(f"Exported {rep['exported']} audio files to {rep['output_dir']}")
             self.app._notice('Audio Export Complete', f"Exported {rep['exported']} audio files to:\n{rep['output_dir']}", kind='success')
         self.app._run_async(task, done, 'Exporting client audio…')
+
+    def _run_extended_export(self):
+        root = self._root()
+        if not root or not Path(root).is_dir():
+            return self.app._notice('Extended Export', 'Set a valid WoSB game folder first.', kind='warning')
+        dst = filedialog.askdirectory(title='Select output folder for Extended Client Tables & Audio Catalog', parent=self.app.root)
+        if not dst:
+            return
+        def task(_ctx=None):
+            return extended_exporters.export_extended_tables(root, dst)
+        def done(rep):
+            md_p = Path(rep['summary_md'])
+            if md_p.is_file():
+                self.patch_txt.delete('1.0', 'end')
+                self.patch_txt.insert('1.0', md_p.read_text(encoding='utf-8', errors='replace'))
+            self.patch_status_var.set(f"Exported {len(rep['files_written'])} extended files to {rep['output_dir']}")
+            self.app._notice('Extended Export Complete', f"Saved {len(rep['files_written'])} JSON & Markdown exports to:\n{rep['output_dir']}", kind='success')
+        self.app._run_async(task, done, 'Exporting extended client tables & audio catalog…')
