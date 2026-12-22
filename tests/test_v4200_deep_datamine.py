@@ -134,6 +134,33 @@ public class WeatherEngine {
                 else:
                     sys.modules[k] = v
 
+    def test_v4210_multilingual_glossaries_and_media_inventory(self):
+        with tempfile.TemporaryDirectory() as td:
+            game = Path(td) / 'game'
+            loc = game / 'CommonData' / 'Localization'
+            loc.mkdir(parents=True)
+            (loc / 'en-US.lang').write_text('ship_31_name Victory\nport_1_name Tortuga\n', encoding='utf-8')
+            (loc / 'ru-RU.lang').write_text('ship_31_name Виктори\nport_1_name Тортуга\n', encoding='utf-8')
+            (game / 'Data' / 'Sounds').mkdir(parents=True)
+            (game / 'Data' / 'Sounds' / 'cannon.wav').write_bytes(b'RIFF0000')
+            (game / 'Data' / 'Shaders').mkdir(parents=True)
+            (game / 'Data' / 'Shaders' / 'water.xnb').write_bytes(b'XNBw')
+            (game / 'Data' / 'Video').mkdir(parents=True)
+            (game / 'Data' / 'Video' / 'intro.ogv').write_bytes(b'OggS')
+
+            out = Path(td) / 'out'
+            gl = deep_datamine.extract_multilingual_glossaries(game, out)
+            self.assertEqual(gl['languages_count'], 1)
+            self.assertEqual(gl['glossaries']['ru']['Victory'], 'Виктори')
+            self.assertTrue((out / 'Localization-Glossaries.json').is_file())
+
+            inv = deep_datamine.inventory_client_media(game, out)
+            self.assertEqual(inv['sounds_count'], 1)
+            self.assertEqual(inv['shaders_count'], 1)
+            self.assertEqual(inv['videos_count'], 1)
+            exp = deep_datamine.export_client_audio(game, Path(td) / 'audio')
+            self.assertEqual(exp['exported'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

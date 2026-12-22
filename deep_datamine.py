@@ -1117,6 +1117,140 @@ def _md_contract(ec: dict) -> str:
 
 # ------------------------------------------------------------------ 6. Public Entry Point
 
+# ---------------------------------------------------------------------------
+# 6. Official Multi-Language Localization Glossaries & Client Media Inventory
+# ---------------------------------------------------------------------------
+_WIKI_LANG_FILES = {
+    'zh': 'zh-CN.lang', 'zh-TW': 'zh-TW.lang', 'es': 'es-419.lang', 'ar': 'ar-SA.lang',
+    'fr': 'fr-FR.lang', 'pt': 'pt-BR.lang', 'ru': 'ru-RU.lang', 'de': 'de-DE.lang',
+    'ja': 'ja-JP.lang', 'tr': 'tr-TR.lang', 'ko': 'ko-KR.lang', 'cs': 'cs-CZ.lang',
+    'it': 'it-IT.lang', 'pl': 'pl-PL.lang', 'th': 'th-TH.lang',
+}
+
+_ENTITY_KEY_RX = re.compile(
+    r'^(?:ship_\d+_name|cannon_\d+_name|ball_\d+_name|res_\d+_name|item_\d+_name|'
+    r'skill_[A-Za-z0-9_]+_name|upgrade_[A-Za-z0-9_]+_name|unit_\d+_name|'
+    r'port_\d+_name|achiv_[A-Za-z0-9_]+_name|keg_\d+_name|guild_bonus_[A-Za-z0-9_]+|'
+    r'guild_title_[A-Za-z0-9_]+|fraction_[A-Za-z0-9_]+|subclass_[A-Za-z0-9_]+|'
+    r'map_arena_\d+_name|map_passing_\d+_name|powerup_[A-Za-z0-9_]+_name)$',
+    re.I,
+)
+
+
+def extract_multilingual_glossaries(game_root: Path | str, out_dir: Path | str | None = None) -> dict:
+    """Extract official client entity glossaries across all shipped CommonData/Localization/*.lang files."""
+    base = asset_recreator.resolve_game_data_root(game_root)
+    loc_dir = base / 'CommonData' / 'Localization'
+    if not loc_dir.is_dir():
+        return {'languages': {}, 'glossaries': {}, 'languages_count': 0, 'total_terms': 0}
+
+    en = _parse_lang_file(loc_dir / 'en-US.lang')
+    entity_keys: list[tuple[str, str]] = []
+    for k, v in en.items():
+        if not v or len(v) < 3 or len(v) > 48 or '{' in v or '%' in v or '\n' in v:
+            continue
+        if _ENTITY_KEY_RX.match(k) or k.endswith('_name') or k.startswith(('ship_', 'cannon_', 'port_', 'res_', 'unit_', 'skill_', 'achiv_', 'fraction_', 'keg_')):
+            if any(x in k.lower() for x in ('_desc', '_info', '_text', '_hint')):
+                continue
+            entity_keys.append((k, v.strip()))
+
+    languages: dict[str, dict] = {}
+    glossaries: dict[str, dict[str, str]] = {}
+    for code, fname in _WIKI_LANG_FILES.items():
+        lp = loc_dir / fname
+        if not lp.is_file():
+            continue
+        tr = _parse_lang_file(lp)
+        mapping: dict[str, str] = {}
+        for k, en_val in entity_keys:
+            tv = (tr.get(k) or '').strip()
+            if tv and tv != en_val and '{' not in tv and len(tv) <= 64:
+                mapping.setdefault(en_val, tv)
+        glossaries[code] = mapping
+        languages[code] = {'file': fname, 'total_keys': len(tr), 'entity_terms': len(mapping)}
+
+    result = {
+        'languages_count': len(languages),
+        'total_terms': sum(len(m) for m in glossaries.values()),
+        'languages': languages,
+        'glossaries': glossaries,
+    }
+    if out_dir:
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / 'Localization-Glossaries.json').write_text(json.dumps(glossaries, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        md = ['# WoSB Official Client Localization Glossaries', '', '| Lang | File | Total Keys | Entity Glossary Terms |', '|---|---|---:|---:|']
+        for code, info in sorted(languages.items()):
+            md.append(f"| `{code}` | `{info['file']}` | {info['total_keys']:,} | **{info['entity_terms']:,}** |")
+        (out / 'Localization-Coverage.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
+    return result
+
+
+def inventory_client_media(game_root: Path | str, out_dir: Path | str | None = None) -> dict:
+    """Index all local client audio (Data/Sounds), shaders (Data/Shaders), and videos (Data/Video)."""
+    base = asset_recreator.resolve_game_data_root(game_root)
+    data_dir = base / 'Data'
+    sounds, shaders, videos = [], [], []
+    if (data_dir / 'Sounds').is_dir():
+        for f in sorted((data_dir / 'Sounds').rglob('*')):
+            if f.is_file():
+                sounds.append({'path': f.relative_to(base).as_posix(), 'ext': f.suffix.lower(), 'bytes': f.stat().st_size})
+    if (data_dir / 'Shaders').is_dir():
+        for f in sorted((data_dir / 'Shaders').rglob('*')):
+            if f.is_file():
+                shaders.append({'path': f.relative_to(base).as_posix(), 'ext': f.suffix.lower(), 'bytes': f.stat().st_size})
+    if (data_dir / 'Video').is_dir():
+        for f in sorted((data_dir / 'Video').rglob('*')):
+            if f.is_file():
+                videos.append({'path': f.relative_to(base).as_posix(), 'ext': f.suffix.lower(), 'bytes': f.stat().st_size})
+    inv = {
+        'sounds_count': len(sounds),
+        'shaders_count': len(shaders),
+        'videos_count': len(videos),
+        'sounds_bytes': sum(x['bytes'] for x in sounds),
+        'shaders_bytes': sum(x['bytes'] for x in shaders),
+        'videos_bytes': sum(x['bytes'] for x in videos),
+        'sounds': sounds,
+        'shaders': shaders,
+        'videos': videos,
+    }
+    if out_dir:
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / 'Client-Media-Inventory.json').write_text(json.dumps(inv, indent=2), encoding='utf-8')
+        md = [
+            '# WoSB Client Media Inventory (Audio, Shaders & Video)',
+            '',
+            f'- **Audio (`Data/Sounds`):** {len(sounds)} files ({inv["sounds_bytes"] / 1_048_576:.1f} MB)',
+            f'- **Shaders (`Data/Shaders`):** {len(shaders)} files ({inv["shaders_bytes"] / 1_048_576:.2f} MB)',
+            f'- **Videos (`Data/Video`):** {len(videos)} files ({inv["videos_bytes"] / 1_048_576:.1f} MB)',
+            '',
+            '## Shaders (`Data/Shaders`)',
+            '',
+            '| Shader Asset | Size (B) |',
+            '|---|---:|',
+        ] + [f"| `{s['path']}` | {s['bytes']:,} |" for s in shaders]
+        (out / 'Client-Media-Inventory.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
+    return inv
+
+
+def export_client_audio(game_root: Path | str, out_dir: Path | str) -> dict:
+    """Copy all local Data/Sounds audio files into a clean export folder (read-only on game install)."""
+    import shutil
+    base = asset_recreator.resolve_game_data_root(game_root)
+    src = base / 'Data' / 'Sounds'
+    dst = Path(out_dir)
+    copied = 0
+    if src.is_dir():
+        for f in sorted(src.rglob('*')):
+            if f.is_file() and f.suffix.lower() in ('.wav', '.ogg', '.mp3'):
+                target = dst / f.relative_to(src)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, target)
+                copied += 1
+    return {'exported': copied, 'output_dir': str(dst)}
+
+
 def run_deep_datamine(
     game_root: Path | str,
     out_dir: Path | str | None = None,
@@ -1153,6 +1287,10 @@ def run_deep_datamine(
 
     _emit(0.84, 'Categorizing all Common.dll enums and static client-server state DTOs…')
     ec = mine_enums_and_contract(base, dh)
+
+    _emit(0.90, 'Extracting multi-language official glossaries and indexing client audio/shaders/videos…')
+    loc_rep = extract_multilingual_glossaries(base, out)
+    media_rep = inventory_client_media(base, out)
 
     _emit(0.94, 'Writing Markdown Wiki Dossiers and structured JSON exports…')
     (out / 'Loot-And-Drop-Tables.json').write_text(json.dumps(loot, indent=2, ensure_ascii=False), encoding='utf-8')
@@ -1199,6 +1337,11 @@ def run_deep_datamine(
             'env_decor': len(underused['env_decor']),
             'enums_total': ec['enums_total'],
             'state_contract_messages': ec['messages_total'],
+            'localization_languages': loc_rep['languages_count'],
+            'localization_terms': loc_rep['total_terms'],
+            'media_sounds': media_rep['sounds_count'],
+            'media_shaders': media_rep['shaders_count'],
+            'media_videos': media_rep['videos_count'],
         },
         'files': {
             'master_dossier': str(out / 'Wiki-Master-Dossier.md'),
@@ -1207,6 +1350,8 @@ def run_deep_datamine(
             'tables_md': str(out / 'Underused-Game-Tables.md'),
             'enums_md': str(out / 'Game-Enums-Catalog.md'),
             'contract_md': str(out / 'Client-Server-State-Contract.md'),
+            'localization_md': str(out / 'Localization-Coverage.md'),
+            'media_md': str(out / 'Client-Media-Inventory.md'),
         },
     }
 
@@ -1225,6 +1370,8 @@ def run_deep_datamine(
         f"| Under-Used `_lzcommon` Tables (Ranks/Kegs/PvE/Designs/Bonuses) | **{summary['counts']['ship_designs_total'] + summary['counts']['achievements'] + summary['counts']['guild_bonuses'] + summary['counts']['port_level_bonuses']}** | `Underused-Game-Tables.md` | `Underused-Game-Tables.json` |",
         f"| `Common.dll` Game Enums | **{summary['counts']['enums_total']}** | `Game-Enums-Catalog.md` | `Game-Enums-Catalog.json` |",
         f"| Client-Server Shared DTO / Packet Schemas | **{summary['counts']['state_contract_messages']}** | `Client-Server-State-Contract.md` | `Client-Server-State-Contract.json` |",
+        f"| Official Localization Glossaries | **{summary['counts']['localization_languages']} langs ({summary['counts']['localization_terms']:,} terms)** | `Localization-Coverage.md` | `Localization-Glossaries.json` |",
+        f"| Client Media (Audio / Shaders / Video) | **{summary['counts']['media_sounds']} / {summary['counts']['media_shaders']} / {summary['counts']['media_videos']}** | `Client-Media-Inventory.md` | `Client-Media-Inventory.json` |",
         '',
         '> Strictly read-only static analysis of your local WoSB client installation.',
     ]

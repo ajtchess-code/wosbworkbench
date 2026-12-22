@@ -17,7 +17,7 @@ GROUPS = [
     ('antilia', 'ANTILIA', [(2, ['Southampton', 'Falmouth', 'Mordaunt', 'Bonhomme Richard']),
                             (0, ['Pickle', 'Fair American', 'Black Wind', 'Essex', 'Anson', 'Sans Pareil', 'Victory']),
                             (2, ['Rota', 'Constitution', 'Bellona'])]),
-    ('espanol', 'ESPAÑOL', [(1, ['Le Cerf', 'La Creole', 'Surprise', 'Iberia']),
+    ('espanol', 'ESPAÑOL', [(1, ['Le Cerf', 'La Creole', 'Unity', 'Iberia']),
                             (0, ['Friede', 'Mercury', 'Buen Viento', 'San Martin', 'Le Saint Louis', 'La Sirene', 'La Couronne']),
                             (0, ['La Salamandre', 'Le Requin', 'Diana', 'Friedrich Wilhelm', 'San Leandro', 'Montanes'])]),
     ('kai', 'KAI & SEVERIA', [(0, ['Horizont', 'Polacca', 'Russia', 'Qing Long', 'Poltava', 'Ingermanland']),
@@ -27,7 +27,8 @@ GROUPS = [
                                              (1, ['Golden Apostle', 'Axel Thorsen', 'Sparrow', 'Shen', 'Adventure', 'Santisima Trinidad']),
                                              (1, ['Shunsen', 'Kwee Song', 'Flying Cloud', 'San Juan Nepomuceno', 'Azov', 'De Zeven Provincien']),
                                              (3, ['Kobukson', 'Vasa', 'Sovereign']),
-                                             (5, ['Redoutable', 'La Royale'])]),
+                                             (5, ['Redoutable', 'La Royale']),
+                                             (1, ['Golden Hind', 'Santa Rosa', 'La Empresa'])]),
     ('event', 'EVENT SHIPS', [(0, ['Leopard'])]),
 ]
 STARS = {'essex': 'silver', 'anson': 'gold', 'victory': 'gold', 'constitution': 'silver', 'bellona': 'gold', 'sanmartin': 'gold',
@@ -35,9 +36,9 @@ STARS = {'essex': 'silver', 'anson': 'gold', 'victory': 'gold', 'constitution': 
          'santisimatrinidad': 'gold', 'dezevenprovincien': 'gold', 'sovereign': 'gold', 'redoutable': 'gold'}
 PREMIUM = {'savannah', 'eagle', 'redarrow', 'prinswillem', 'neptuno', 'firestorm', 'goldenapostle', 'axelthorsen', 'sparrow', 'shen',
            'adventure', 'santisimatrinidad', 'shunsen', 'kweesong', 'flyingcloud', 'sanjuannepomuceno', 'azov', 'dezevenprovincien',
-           'kobukson', 'vasa', 'sovereign', 'redoutable', 'laroyale'}
+           'kobukson', 'vasa', 'sovereign', 'redoutable', 'laroyale', 'goldenhind', 'santarosa', 'laempresa'}
 ALIASES = {'horizon': 'horizont', 'redoubtable': 'redoutable', 'twelveapostolov': '12apostolov', '12aspotolov': '12apostolov',
-           'santissimatrinidad': 'santisimatrinidad'}
+           'santissimatrinidad': 'santisimatrinidad', 'surprise': 'unity', 'sanjuannepomuceno': 'sjnepomuceno'}
 SAILS = [
     '<path d="M21 7L8 26h13z" fill="#ede8d2"/><path d="M25 6l12 19H25z" fill="#f4eed8"/>',
     '<path d="M21 9L7 27h14z" fill="#eee5c8"/><path d="M25 10l12 17H25z" fill="#ded1aa"/><path d="M9 24h30" stroke="#9e8d65" stroke-width="1"/>',
